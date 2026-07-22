@@ -14,11 +14,11 @@ export const ALLOWED_TABLES = {
     required: ['id', 'session_id', 'exercise_id', 'updated_at'],
   },
   exercises: {
-    columns: ['id', 'name', 'type', 'muscle_groups', 'alternatives', 'input_fields', 'updated_at'],
+    columns: ['id', 'name', 'type', 'muscle_groups', 'alternatives', 'input_fields', 'updated_at', 'weight_increment'],
     required: ['id', 'name', 'updated_at'],
   },
   programs: {
-    columns: ['id', 'name', 'status', 'duration_weeks', 'definition_json', 'one_rm_values', 'started_at', 'completed_at', 'updated_at'],
+    columns: ['id', 'name', 'status', 'duration_weeks', 'definition_json', 'one_rm_values', 'started_at', 'completed_at', 'updated_at', 'completed_date', 'completion_seen', 'card_dismissed'],
     required: ['id', 'name', 'updated_at'],
   },
   run_logs: {
