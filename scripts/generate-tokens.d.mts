@@ -7,3 +7,4 @@ export function loadTokens(tokensPath: string): {
   [key: string]: unknown;
 };
 export function emitTs(tokens: ReturnType<typeof loadTokens>): string;
+export function emitSwift(tokens: ReturnType<typeof loadTokens>): string;

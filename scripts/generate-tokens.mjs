@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -229,12 +229,156 @@ ${haloGeometryBlock}
 `;
 }
 
+const SWIFT_HEADER =
+  '// GENERATED from tokens/apex.json — do not edit. Regenerate: npm run tokens (cadre repo)';
+const SWIFT_VERIFICATION_NOTE =
+  '// Not compile-verified in cadre (no Swift toolchain here) — the apex-ios Foundation plan owns compile verification.';
+
+/**
+ * Converts a "#RRGGBB" hex color string to a Swift `0xRRGGBB` integer
+ * literal (no string parsing at runtime in the emitted artifact).
+ * @param {string} hex
+ * @returns {string}
+ */
+function hexToSwiftLiteral(hex) {
+  return `0x${hex.replace(/^#/, '').toUpperCase()}`;
+}
+
+/**
+ * Maps a numeric font weight (as used in tokens/apex.json) to the matching
+ * SwiftUI `Font.Weight` case name.
+ * @param {number} weight
+ * @returns {string}
+ */
+function swiftFontWeight(weight) {
+  const map = { 400: 'regular', 600: 'semibold', 700: 'bold', 800: 'heavy' };
+  const name = map[weight];
+  if (!name) {
+    throw new Error(`emitSwift: unmapped font weight ${weight}`);
+  }
+  return `.${name}`;
+}
+
+/**
+ * Builds the ApexTheme.swift artifact source from loaded tokens (as returned
+ * by `loadTokens`, i.e. including `derived`). Self-contained SwiftUI: emits
+ * its own `Color(hex:)` init so the file is a drop-in with no dependencies.
+ * Pure function of its input — same tokens always produce byte-identical
+ * output, which is what the staleness test relies on.
+ * @param {ReturnType<typeof loadTokens>} tokens
+ * @returns {string}
+ */
+export function emitSwift(tokens) {
+  const { color, radius, type, derived } = tokens;
+  const tintAlpha = color.alpha.tint;
+
+  const colorLines = Object.entries({
+    fieldBase: color.field.base,
+    fieldMid: color.field.mid,
+    halo: derived.halo,
+    cardTop: color.card.top,
+    cardBottom: color.card.bottom,
+    border: color.border.default,
+    borderLight: color.border.light,
+    textPrimary: color.text.primary,
+    textSecondary: color.text.secondary,
+    textMuted: color.text.muted,
+    accent: color.accent.primary,
+    onAccent: color.accent.onAccent,
+    logged: color.state.logged,
+  })
+    .map(([name, hex]) => `    static let ${name} = Color(hex: ${hexToSwiftLiteral(hex)})`)
+    .join('\n');
+
+  const tintLines = [
+    `    static let accentTint = Color(hex: ${hexToSwiftLiteral(color.accent.primary)}, alpha: ${tintAlpha})`,
+    `    static let loggedTint = Color(hex: ${hexToSwiftLiteral(color.state.logged)}, alpha: ${tintAlpha})`,
+  ].join('\n');
+
+  const radiusLines = Object.entries({
+    card: radius.card,
+    nested: radius.nested,
+    pill: radius.pill,
+  })
+    .map(([name, value]) => `    static let ${name}: CGFloat = ${value}`)
+    .join('\n');
+
+  const typeLines = Object.entries(type)
+    .flatMap(([name, entry]) => {
+      const lines = [
+        `    static let ${name}Size: CGFloat = ${entry.size}`,
+        `    static let ${name}Weight: Font.Weight = ${swiftFontWeight(entry.weight)}`,
+      ];
+      if (entry.tracking !== undefined) {
+        lines.push(`    static let ${name}Tracking: CGFloat = ${entry.tracking}`);
+      }
+      return lines;
+    })
+    .join('\n');
+
+  return `${SWIFT_HEADER}
+${SWIFT_VERIFICATION_NOTE}
+
+import SwiftUI
+
+fileprivate extension Color {
+  init(hex: UInt32) {
+    self.init(
+      .sRGB,
+      red: Double((hex >> 16) & 0xFF) / 255,
+      green: Double((hex >> 8) & 0xFF) / 255,
+      blue: Double(hex & 0xFF) / 255,
+      opacity: 1
+    )
+  }
+
+  init(hex: UInt32, alpha: Double) {
+    self.init(
+      .sRGB,
+      red: Double((hex >> 16) & 0xFF) / 255,
+      green: Double((hex >> 8) & 0xFF) / 255,
+      blue: Double(hex & 0xFF) / 255,
+      opacity: alpha
+    )
+  }
+}
+
+enum ApexTheme {
+  enum Colors {
+${colorLines}
+${tintLines}
+  }
+
+  enum Radius {
+${radiusLines}
+  }
+
+  enum Type {
+${typeLines}
+  }
+
+  // Halo geometry (for a RadialGradient/EllipticalGradient reconstruction
+  // of the field background's top-center highlight):
+  //   geometry: ${color.halo.geometry}
+  //   midStopPct: ${color.halo.midStopPct}
+  // The gradient runs from Colors.halo at the center, through the field
+  // colors, reaching the midStopPct%-of-radius stop at Colors.fieldMid
+  // before fading to Colors.fieldBase at the edge.
+}
+`;
+}
+
 function main() {
   const tokens = loadTokens('tokens/apex.json');
   console.log(JSON.stringify(tokens, null, 2));
 
   const ts = emitTs(tokens);
   writeFileSync(path.resolve(process.cwd(), 'src/theme/apexNative.ts'), ts);
+
+  const swift = emitSwift(tokens);
+  const swiftDir = path.resolve(process.cwd(), 'generated/swift');
+  mkdirSync(swiftDir, { recursive: true });
+  writeFileSync(path.resolve(swiftDir, 'ApexTheme.swift'), swift);
 }
 
 // Guard so `main()` only fires when this file is executed directly
