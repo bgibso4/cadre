@@ -6,3 +6,4 @@ export function loadTokens(tokensPath: string): {
   derived: { halo: string; tints: { accent: string; logged: string } };
   [key: string]: unknown;
 };
+export function emitTs(tokens: ReturnType<typeof loadTokens>): string;

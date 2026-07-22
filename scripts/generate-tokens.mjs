@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -129,9 +129,112 @@ export function loadTokens(tokensPath) {
   return { ...tokens, derived };
 }
 
+const GENERATED_HEADER =
+  '// GENERATED from tokens/apex.json — do not edit. Regenerate: npm run tokens';
+
+/**
+ * Serializes a scalar (string/number/boolean) to TS source syntax.
+ * @param {string | number | boolean} value
+ * @returns {string}
+ */
+function serializeScalar(value) {
+  return typeof value === 'string' ? `'${value}'` : String(value);
+}
+
+/**
+ * Serializes a flat object of scalars to a single-line TS object literal,
+ * e.g. { size: 20, weight: 800, tracking: -0.3 }. Key order follows
+ * insertion order (source JSON order).
+ * @param {Record<string, string | number | boolean>} obj
+ * @returns {string}
+ */
+function serializeInlineObject(obj) {
+  const parts = Object.entries(obj).map(([key, value]) => `${key}: ${serializeScalar(value)}`);
+  return `{ ${parts.join(', ')} }`;
+}
+
+/**
+ * Serializes a flat object of scalars to a multi-line `as const` TS object
+ * literal body (one "  key: value," line per entry, in insertion order).
+ * @param {Record<string, string | number | boolean>} obj
+ * @returns {string}
+ */
+function serializeBlock(obj) {
+  return Object.entries(obj)
+    .map(([key, value]) => `  ${key}: ${serializeScalar(value)},`)
+    .join('\n');
+}
+
+/**
+ * Builds the ApexNative TS theme module source from loaded tokens
+ * (as returned by `loadTokens`, i.e. including `derived`). Pure function of
+ * its input — same tokens always produce byte-identical output, which is
+ * what the staleness test relies on.
+ * @param {ReturnType<typeof loadTokens>} tokens
+ * @returns {string}
+ */
+export function emitTs(tokens) {
+  const { color, radius, type, derived } = tokens;
+
+  const colorsBlock = serializeBlock({
+    fieldBase: color.field.base,
+    fieldMid: color.field.mid,
+    halo: derived.halo,
+    cardTop: color.card.top,
+    cardBottom: color.card.bottom,
+    border: color.border.default,
+    borderLight: color.border.light,
+    textPrimary: color.text.primary,
+    textSecondary: color.text.secondary,
+    textMuted: color.text.muted,
+    accent: color.accent.primary,
+    onAccent: color.accent.onAccent,
+    logged: color.state.logged,
+    accentTint: derived.tints.accent,
+    loggedTint: derived.tints.logged,
+  });
+
+  const radiusBlock = serializeBlock({
+    card: radius.card,
+    nested: radius.nested,
+    pill: radius.pill,
+  });
+
+  const typeBlock = Object.entries(type)
+    .map(([key, entry]) => `  ${key}: ${serializeInlineObject(entry)},`)
+    .join('\n');
+
+  const haloGeometryBlock = serializeBlock({
+    geometry: color.halo.geometry,
+    midStopPct: color.halo.midStopPct,
+  });
+
+  return `${GENERATED_HEADER}
+
+export const Colors = {
+${colorsBlock}
+} as const;
+
+export const Radius = {
+${radiusBlock}
+} as const;
+
+export const Type = {
+${typeBlock}
+} as const;
+
+export const HaloGeometry = {
+${haloGeometryBlock}
+} as const;
+`;
+}
+
 function main() {
   const tokens = loadTokens('tokens/apex.json');
   console.log(JSON.stringify(tokens, null, 2));
+
+  const ts = emitTs(tokens);
+  writeFileSync(path.resolve(process.cwd(), 'src/theme/apexNative.ts'), ts);
 }
 
 // Guard so `main()` only fires when this file is executed directly

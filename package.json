@@ -13,7 +13,8 @@
   "scripts": {
     "test": "jest",
     "test:watch": "jest --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "tokens": "node scripts/generate-tokens.mjs"
   },
   "devDependencies": {
     "@babel/core": "^7.29.0",
