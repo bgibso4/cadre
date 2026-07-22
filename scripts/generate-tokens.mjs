@@ -368,6 +368,56 @@ ${typeLines}
 `;
 }
 
+const CSS_HEADER =
+  '/* GENERATED from tokens/apex.json — do not edit. Regenerate: npm run tokens (cadre repo) */';
+
+/**
+ * Builds the apex-tokens.css artifact source from loaded tokens (as returned
+ * by `loadTokens`, i.e. including `derived`). Emits a single `:root { ... }`
+ * block of custom properties, named to match the vocabulary the v5-v8
+ * reference pages and mockup templates already paste verbatim. Pure function
+ * of its input — same tokens always produce byte-identical output, which is
+ * what the staleness test relies on.
+ * @param {ReturnType<typeof loadTokens>} tokens
+ * @returns {string}
+ */
+export function emitCss(tokens) {
+  const { color, radius, derived } = tokens;
+
+  const properties = Object.entries({
+    'field-base': color.field.base,
+    'field-mid': color.field.mid,
+    halo: derived.halo,
+    'card-top': color.card.top,
+    'card-base': color.card.bottom,
+    border: color.border.default,
+    'border-lt': color.border.light,
+    text: color.text.primary,
+    'text-2': color.text.secondary,
+    'text-muted': color.text.muted,
+    accent: color.accent.primary,
+    'on-accent': color.accent.onAccent,
+    logged: color.state.logged,
+    'accent-tint': derived.tints.accent,
+    'logged-tint': derived.tints.logged,
+    'r-card': `${radius.card}px`,
+    'r-nested': `${radius.nested}px`,
+    'r-pill': `${radius.pill}px`,
+  })
+    .map(([name, value]) => `  --${name}:${value};`)
+    .join('\n');
+
+  const geometryComment = `/* halo: radial-gradient(${color.halo.geometry}, var(--halo) 0%, var(--field-mid) ${color.halo.midStopPct}%, var(--field-base) 100%) */`;
+
+  return `${CSS_HEADER}
+${geometryComment}
+
+:root {
+${properties}
+}
+`;
+}
+
 function main() {
   const tokens = loadTokens('tokens/apex.json');
   console.log(JSON.stringify(tokens, null, 2));
@@ -379,6 +429,11 @@ function main() {
   const swiftDir = path.resolve(process.cwd(), 'generated/swift');
   mkdirSync(swiftDir, { recursive: true });
   writeFileSync(path.resolve(swiftDir, 'ApexTheme.swift'), swift);
+
+  const css = emitCss(tokens);
+  const cssDir = path.resolve(process.cwd(), 'generated/css');
+  mkdirSync(cssDir, { recursive: true });
+  writeFileSync(path.resolve(cssDir, 'apex-tokens.css'), css);
 }
 
 // Guard so `main()` only fires when this file is executed directly

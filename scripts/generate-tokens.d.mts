@@ -8,3 +8,4 @@ export function loadTokens(tokensPath: string): {
 };
 export function emitTs(tokens: ReturnType<typeof loadTokens>): string;
 export function emitSwift(tokens: ReturnType<typeof loadTokens>): string;
+export function emitCss(tokens: ReturnType<typeof loadTokens>): string;
