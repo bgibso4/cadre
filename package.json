@@ -14,7 +14,8 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "typecheck": "tsc --noEmit",
-    "tokens": "node scripts/generate-tokens.mjs"
+    "tokens": "node scripts/generate-tokens.mjs",
+    "contract": "node scripts/generate-contract.mjs"
   },
   "devDependencies": {
     "@babel/core": "^7.29.0",
