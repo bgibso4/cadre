@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "tables": {
+    "broken_table": {
+      "columns": ["id"],
+      "required": ["id", "missing_col"]
+    }
+  }
+}

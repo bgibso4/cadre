@@ -5,4 +5,4 @@ export {
   isAllowedTable,
   validateRecords,
   sanitizeRecord,
-} from './tables';
+} from './tables.generated';

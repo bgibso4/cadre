@@ -22,7 +22,8 @@ describe('API Tables', () => {
       expect(tables).toContain('daily_health');
       expect(tables).toContain('body_weights');
       expect(tables).toContain('body_comp_scans');
-      expect(tables).toHaveLength(11);
+      // 12 = 11 original + weight_adjustments (contracts/sync.json)
+      expect(tables).toHaveLength(12);
     });
 
     it('each table has columns and required arrays', () => {

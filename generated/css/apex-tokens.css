@@ -1,0 +1,23 @@
+/* GENERATED from tokens/apex.json — do not edit. Regenerate: npm run tokens (cadre repo) */
+/* halo: radial-gradient(ellipse 90% 45% at 50% -5%, var(--halo) 0%, var(--field-mid) 55%, var(--field-base) 100%) */
+
+:root {
+  --field-base:#090A0C;
+  --field-mid:#0C0E11;
+  --halo:#141A22;
+  --card-top:#14161B;
+  --card-base:#0E1013;
+  --border:#20232A;
+  --border-lt:#2C3039;
+  --text:#EDEEF0;
+  --text-2:#8F9098;
+  --text-muted:#55575F;
+  --accent:#659BC8;
+  --on-accent:#0B0C0E;
+  --logged:#6CA383;
+  --accent-tint:#659BC81A;
+  --logged-tint:#6CA3831A;
+  --r-card:10px;
+  --r-nested:6px;
+  --r-pill:999px;
+}
