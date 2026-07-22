@@ -27,6 +27,35 @@ src/
 - **SyncEngine is generic.** Each app provides its own table configs, queries, and transforms.
 - **Components are earned.** Nothing goes in `src/components/` until two apps need it.
 
+## Canonical sources & codegen
+
+`tokens/apex.json` and `contracts/sync.json` are canonical. Everything else that describes design tokens or the sync API surface is generated from them — never hand-edit a generated file.
+
+```bash
+npm run tokens    # tokens/apex.json -> src/theme/apexNative.ts, generated/swift/ApexTheme.swift, generated/css/apex-tokens.css
+npm run contract  # contracts/sync.json -> src/api/tables.generated.ts
+```
+
+**Generated outputs (committed, generated-file header, do not hand-edit):**
+
+| Source | Output | Consumer |
+|---|---|---|
+| `tokens/apex.json` | `src/theme/apexNative.ts` | RN theme (additive; frozen app keeps its old palette) |
+| `tokens/apex.json` | `generated/swift/ApexTheme.swift` | apex-ios Foundation plan / SwiftUI target |
+| `tokens/apex.json` | `generated/css/apex-tokens.css` | Claude Design system + `docs/mockups/` |
+| `contracts/sync.json` | `src/api/tables.generated.ts` | `ALLOWED_TABLES` / `isAllowedTable` / `validateRecords` / `sanitizeRecord` — Worker validation + `@cadre/shared/api` consumers |
+
+**The staleness jest tests are the drift gate.** `__tests__/tokens-emit-ts.test.ts`, `__tests__/tokens-emit-swift.test.ts`, `__tests__/tokens-emit-css.test.ts`, and `__tests__/contract.test.ts` each re-run the relevant emitter against the canonical JSON and assert the committed output is byte-identical. There is no separate lint/CI step — `npm test` fails outright whenever a committed generated file has drifted from its source. If you edit a token or contract and don't regenerate, tests go red; that's the whole mechanism.
+
+**Accent-swap procedure** (the worked example for changing the brand accent color):
+
+1. Edit `color.accent.primary` in `tokens/apex.json`.
+2. Decide the halo: either pin the new approved pixel-value halo in `color.halo.override`, or **delete** `color.halo.override` entirely to auto-derive it via `mix(color.field.mid, color.accent.primary, color.halo.mixWeight)` (see `loadTokens`/`mix` in `scripts/generate-tokens.mjs`). The mix is a close approximation, not byte-exact — use an override when a design pass hand-picks the exact halo pixel.
+3. Run `npm run tokens` to regenerate all three token outputs.
+4. Run `npm test` to confirm the staleness tests are green (they will fail first if you forgot step 3).
+5. Commit the token change together with the regenerated outputs.
+6. Tag a new version (`git tag vX.Y.Z`) so consumers can pin to the new accent via their git dependency.
+
 ## Testing
 
 ```bash
