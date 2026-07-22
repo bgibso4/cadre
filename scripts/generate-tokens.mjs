@@ -420,7 +420,6 @@ ${properties}
 
 function main() {
   const tokens = loadTokens('tokens/apex.json');
-  console.log(JSON.stringify(tokens, null, 2));
 
   const ts = emitTs(tokens);
   writeFileSync(path.resolve(process.cwd(), 'src/theme/apexNative.ts'), ts);
