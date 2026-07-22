@@ -47,7 +47,7 @@ export const ALLOWED_TABLES = {
   },
   weight_adjustments: {
     columns: ['id', 'exercise_id', 'program_id', 'session_id', 'old_weight', 'new_weight', 'reason', 'created_at'],
-    required: ['id', 'exercise_id', 'old_weight', 'new_weight', 'reason'],
+    required: ['id', 'exercise_id', 'program_id', 'session_id', 'old_weight', 'new_weight', 'reason'],
   },
 } as const;
 
