@@ -14,6 +14,16 @@ npm test -w @cadre/shared   # one workspace
 
 Generated files are never hand-edited; the drift tests fail when they don't match their source.
 
+## This repo is public
+
+Anyone can read every commit, branch and pull request, and deleting something later doesn't take it back. Never put these in a file, commit message or pull request:
+
+- secrets, tokens, keys or account ids
+- real personal data, in tests included: make up names, notes and numbers
+- plans, specs and handoffs. They live in `docs/superpowers/` and `private/`, which git ignores
+
+Before pushing, read the whole diff against `main` for these.
+
 ## Design rules
 
 - **Everything from outside is reached through a gateway.** A third-party library or an outside system (a web framework, a validator, a database, a Cloudflare service, an AI model) is used in one place, behind types the code owns. Nothing else imports it or names its types, so it can be swapped by changing that one place. Build the gateway with the first use. There are no exceptions to assume: if something seems not to fit, ask Ben.
