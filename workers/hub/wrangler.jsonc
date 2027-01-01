@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // The top level is local development. Bindings aren't inherited by environments, so each one lists its own.
+  "name": "cadre-hub-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  // Cloudflare's own invocation logs record full URLs; the hub logs only what src/middleware/logging.ts writes.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "env": {
+    "staging": { "name": "cadre-hub-staging" },
+    "production": { "name": "cadre-hub" }
+  }
+}

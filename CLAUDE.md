@@ -3,7 +3,7 @@
 The Cadre platform repo. npm workspaces, one lockfile at the root.
 
 - `packages/shared/`: `@cadre/shared`, the design tokens, sync contract and sync engine. Read its `CLAUDE.md` before changing it.
-- `workers/hub/`: Cadre Hub, a Cloudflare Worker (next to be added).
+- `workers/hub/`: `@cadre/hub`, Cadre Hub, a Cloudflare Worker (Hono, D1).
 
 ```bash
 npm install       # once, at the root

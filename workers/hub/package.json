@@ -1,0 +1,25 @@
+{
+  "name": "@cadre/hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cadre Hub: the front door to goals, people and to-dos",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261229.1",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "^1.8.0",
+    "hono": "^5.0.8",
+    "zod": "^4.6.6"
+  }
+}
