@@ -1,4 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../app';
 import { openDb, todoStatusSchema, type Todo } from '../db';
 import { DEFAULT_LIMIT, list, markSynced, MAX_LIMIT } from '../services/todos';
@@ -41,9 +42,20 @@ const listRoute = createRoute({
   responses: { 200: json('To-dos, oldest first', z.object({ todos: z.array(todoJson) })), ...refusals },
 });
 
+/** Some clients label an empty body as JSON. Dropping the label makes it count as no body, not as broken JSON. */
+const allowEmptyJson = createMiddleware<AppEnv>(async (c, next) => {
+  if ((await c.req.raw.clone().text()) === '') {
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete('Content-Type');
+    c.req.raw = new Request(c.req.raw.url, { method: c.req.method, headers });
+  }
+  await next();
+});
+
 const syncedRoute = createRoute({
   method: 'post',
   path: '/{id}/synced',
+  middleware: allowEmptyJson,
   request: {
     params: z.object({ id: z.string() }),
     body: {

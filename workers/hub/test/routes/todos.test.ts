@@ -49,6 +49,12 @@ describe('POST /v1/todos/{id}/synced', () => {
     expect(await res.json()).toMatchObject({ id: 'm1.0', status: 'synced', reminder_list: null });
   });
 
+  it('treats an empty body with a JSON content type as no body', async () => {
+    const res = await call('/v1/todos/m1.0/synced', postJson(''));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: 'm1.0', status: 'synced', reminder_list: null });
+  });
+
   it('stores the reminder and records the Shortcut as the client', async () => {
     const res = await call('/v1/todos/m1.0/synced', postJson('{"reminder_list":"Inbox","reminder_id":"r1"}'));
     expect(res.status).toBe(200);
