@@ -1,0 +1,7 @@
+{
+  // What runs in Node: the configs and the migration drift test. Kept apart so the Worker can't use Node's globals.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["*.config.ts", "test/db/migrations.test.ts"],
+  "exclude": []
+}

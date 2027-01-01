@@ -1,0 +1,48 @@
+import type { Db, Todo, TodoStatus } from '../db';
+
+export const DEFAULT_LIMIT = 50;
+export const MAX_LIMIT = 100;
+
+/** Stores the to-dos found in a capture and returns how many were added. Safe to repeat. */
+export async function addFromCapture(
+  db: Db,
+  client: string,
+  capture: { memoryId: string; createdAt: number },
+  titles: string[],
+): Promise<number> {
+  const rows = titles.map((title, index): Todo => ({
+    id: `${capture.memoryId}.${index}`,
+    memoryId: capture.memoryId,
+    title,
+    status: 'new',
+    reminderList: null,
+    reminderId: null,
+    syncedAt: null,
+    createdAt: capture.createdAt,
+  }));
+  return db.insertTodos(rows, { client, action: 'create', at: Date.now() });
+}
+
+/** Oldest first. */
+export async function list(db: Db, filter: { status?: TodoStatus; limit?: number }): Promise<Todo[]> {
+  return db.findTodos({ status: filter.status, limit: Math.min(filter.limit ?? DEFAULT_LIMIT, MAX_LIMIT) });
+}
+
+/**
+ * Records that a to-do is in Reminders, and returns it, or null if there is none. Only a new to-do changes,
+ * so the Shortcut can safely repeat the call.
+ */
+export async function markSynced(
+  db: Db,
+  client: string,
+  id: string,
+  reminder: { list?: string; id?: string },
+): Promise<Todo | null> {
+  const at = Date.now();
+  return db.updateTodo(
+    id,
+    'new',
+    { status: 'synced', reminderList: reminder.list ?? null, reminderId: reminder.id ?? null, syncedAt: at },
+    { client, action: 'sync', at },
+  );
+}
