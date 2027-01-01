@@ -1,6 +1,6 @@
 import type { Db, Todo, TodoStatus } from '../db';
 
-export const DEFAULT_LIMIT = 50;
+const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 100;
 
 /** Stores the to-dos found in a capture and returns how many were added. Safe to repeat. */

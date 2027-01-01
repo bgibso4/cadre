@@ -4,8 +4,7 @@
   "name": "cadre-hub-dev",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",
-  // Cloudflare's own invocation logs record full URLs; the hub logs only what src/middleware/logging.ts writes.
-  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "observability": { "enabled": true },
   "d1_databases": [{ "binding": "DB", "database_name": "cadre-hub-dev", "migrations_dir": "migrations" }],
   "ratelimits": [{ "name": "FAILED_SIGN_INS", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
   // The staging and production databases don't exist yet; their ids are added when they're created.

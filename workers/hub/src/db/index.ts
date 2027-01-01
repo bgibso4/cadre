@@ -1,23 +1,24 @@
-// The only file that talks to D1 or imports Drizzle's client. Rules about to-dos live in src/services.
-import { and, asc, eq, sql } from 'drizzle-orm';
+// The gateway to D1 and Drizzle: nothing outside src/db uses them. Rules about to-dos live in src/services.
+import { and, asc, DrizzleQueryError, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { z } from 'zod';
+import { LoggableError } from '../errors';
+import { integer, object, oneOf, text, type Infer } from '../gateways/schema';
 import { auditLog, TODO_STATUSES, todos } from './schema';
 
-export const todoStatusSchema = z.enum(TODO_STATUSES);
-export type TodoStatus = z.infer<typeof todoStatusSchema>;
+export const todoStatusSchema = oneOf(TODO_STATUSES);
+export type TodoStatus = Infer<typeof todoStatusSchema>;
 
-const todoSchema = z.object({
-  id: z.string(),
-  memoryId: z.string(),
-  title: z.string(),
+const todoSchema = object({
+  id: text(),
+  memoryId: text(),
+  title: text(),
   status: todoStatusSchema,
-  reminderList: z.string().nullable(),
-  reminderId: z.string().nullable(),
-  syncedAt: z.number().int().nullable(),
-  createdAt: z.number().int(),
+  reminderList: text().nullable(),
+  reminderId: text().nullable(),
+  syncedAt: integer().nullable(),
+  createdAt: integer(),
 });
-export type Todo = z.infer<typeof todoSchema>;
+export type Todo = Infer<typeof todoSchema>;
 
 /** Who made a write, what it was, and when. */
 export type Audit = { client: string; action: string; at: number };
@@ -29,6 +30,21 @@ export interface Db {
   findTodos(filter: { status?: TodoStatus; limit: number }): Promise<Todo[]>;
   /** Changes the to-do if its status is still `from`. Returns it as it now stands, or null if there is none. */
   updateTodo(id: string, from: TodoStatus, changes: Partial<Todo>, audit: Audit): Promise<Todo | null>;
+}
+
+/** A query failed. The message is the database's own reason, without the values in the query. */
+export class DatabaseError extends LoggableError {
+  override name = 'DatabaseError';
+}
+
+/** Drizzle's message lists the query's values, which include titles, so only the reason beneath it is kept. */
+async function run<T>(query: PromiseLike<T>): Promise<T> {
+  try {
+    return await query;
+  } catch (error) {
+    const reason = error instanceof DrizzleQueryError ? error.cause : error;
+    throw new DatabaseError(reason instanceof Error ? reason.message : 'Query failed');
+  }
 }
 
 export function openDb(d1: D1Database): Db {
@@ -47,26 +63,30 @@ export function openDb(d1: D1Database): Db {
         auditPreviousWrite(row.id, audit),
       ]);
       if (!first) return 0;
-      const results = await db.batch([first, ...rest]);
+      const results = await run(db.batch([first, ...rest]));
       return results.filter((result, i) => i % 2 === 0 && result.meta.changes > 0).length;
     },
 
     async findTodos({ status, limit }) {
-      const rows = await db
-        .select()
-        .from(todos)
-        .where(status && eq(todos.status, status))
-        .orderBy(asc(todos.createdAt), asc(todos.id))
-        .limit(limit);
+      const rows = await run(
+        db
+          .select()
+          .from(todos)
+          .where(status && eq(todos.status, status))
+          .orderBy(asc(todos.createdAt), asc(todos.id))
+          .limit(limit),
+      );
       return rows.map((row) => todoSchema.parse(row));
     },
 
     async updateTodo(id, from, changes, audit) {
-      const [, , rows] = await db.batch([
-        db.update(todos).set(changes).where(and(eq(todos.id, id), eq(todos.status, from))),
-        auditPreviousWrite(id, audit),
-        db.select().from(todos).where(eq(todos.id, id)),
-      ]);
+      const [, , rows] = await run(
+        db.batch([
+          db.update(todos).set(changes).where(and(eq(todos.id, id), eq(todos.status, from))),
+          auditPreviousWrite(id, audit),
+          db.select().from(todos).where(eq(todos.id, id)),
+        ]),
+      );
       return rows[0] ? todoSchema.parse(rows[0]) : null;
     },
   };

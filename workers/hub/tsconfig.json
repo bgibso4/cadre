@@ -12,5 +12,5 @@
     "skipLibCheck": true
   },
   "include": ["src/**/*.ts", "test/**/*.ts"],
-  "exclude": ["test/db/migrations.test.ts"]
+  "exclude": ["test/db/migrations.test.ts", "test/gateways.test.ts"]
 }

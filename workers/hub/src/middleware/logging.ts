@@ -1,14 +1,23 @@
-import { createMiddleware } from 'hono/factory';
+import { LoggableError } from '../errors';
+import type { RequestLog } from '../gateways/http';
 
-/** One line per request. Nothing else is logged: no query, no body, no error text. */
-export const loggingMiddleware = createMiddleware(async (c, next) => {
-  const start = Date.now();
-  await next();
+/** One line per request: never a query, a body or note text. An unexpected failure also says what broke, and where. */
+export function logRequest({ method, path, status, durationMs, error }: RequestLog): void {
+  const entry = { method, path, status, duration_ms: durationMs };
+  if (error) console.error(JSON.stringify({ ...entry, error: describe(error) }));
+  else console.log(JSON.stringify(entry));
+}
 
-  console.log(JSON.stringify({
-    method: c.req.method,
-    path: c.req.path,
-    status: c.res.status,
-    duration_ms: Date.now() - start,
-  }));
-});
+function describe(error: Error) {
+  return {
+    name: error.name,
+    ...(error instanceof LoggableError && { message: error.message }),
+    stack: callSites(error),
+  };
+}
+
+/** The stack without the message that starts it. */
+function callSites({ stack = '', message }: Error): string {
+  const afterMessage = stack.slice(Math.max(0, stack.indexOf(message)) + message.length);
+  return afterMessage.split('\n').filter((line) => /^\s+at .*:\d+:\d+\)?$/.test(line)).map((line) => line.trim()).join('\n');
+}

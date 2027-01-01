@@ -2,16 +2,20 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
 import { openDb } from '../../src/db';
+import type { Env } from '../../src/env';
 import { addFromCapture } from '../../src/services/todos';
 import { auditRows, emptyDatabase } from '../database';
 
 const TOKEN = 'test-token';
 const app = createApp();
 
+const send = (path: string, init: RequestInit, bindings: Env) =>
+  app.fetch(new Request(`https://hub.test${path}`, init), bindings);
+
 /** A request signed in as the Shortcut, unless `headers` or `token` say otherwise. */
 function call(path: string, init: RequestInit = {}, token: string | undefined = TOKEN) {
   const headers = { Authorization: `Bearer ${TOKEN}`, ...(init.headers as Record<string, string>) };
-  return app.request(path, { ...init, headers }, { ...env, SYNC_TOKEN: token });
+  return send(path, { ...init, headers }, { ...env, SYNC_TOKEN: token });
 }
 
 const postJson = (body: string): RequestInit => ({
@@ -55,6 +59,12 @@ describe('POST /v1/todos/{id}/synced', () => {
     expect(await res.json()).toMatchObject({ id: 'm1.0', status: 'synced', reminder_list: null });
   });
 
+  it('refuses a body that is not JSON', async () => {
+    const res = await call('/v1/todos/m1.0/synced', { method: 'POST', body: 'reminder_list=Inbox' });
+    expect(res.status).toBe(415);
+    expect(await res.json()).toEqual({ error: 'Unsupported Media Type' });
+  });
+
   it('stores the reminder and records the Shortcut as the client', async () => {
     const res = await call('/v1/todos/m1.0/synced', postJson('{"reminder_list":"Inbox","reminder_id":"r1"}'));
     expect(res.status).toBe(200);
@@ -82,7 +92,7 @@ describe('the sync token', () => {
   };
 
   it('is required', async () => {
-    await refused(await app.request('/v1/todos', {}, { ...env, SYNC_TOKEN: TOKEN }));
+    await refused(await send('/v1/todos', {}, { ...env, SYNC_TOKEN: TOKEN }));
   });
 
   it('must match', async () => {
@@ -91,8 +101,8 @@ describe('the sync token', () => {
 
   it.each([undefined, ''])('refuses everyone when the secret is %j', async (secret) => {
     const bindings = { ...env, SYNC_TOKEN: secret };
-    await refused(await app.request('/v1/todos', { headers: { Authorization: 'Bearer ' } }, bindings));
-    await refused(await app.request('/v1/todos', { headers: { Authorization: 'Bearer undefined' } }, bindings));
+    await refused(await send('/v1/todos', { headers: { Authorization: 'Bearer ' } }, bindings));
+    await refused(await send('/v1/todos', { headers: { Authorization: 'Bearer undefined' } }, bindings));
   });
 
   it('slows down an address after 30 failures a minute, and only that address', async () => {
