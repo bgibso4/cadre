@@ -5,6 +5,7 @@ import { openDb } from '../../src/db';
 import type { Env } from '../../src/env';
 import { addFromCapture } from '../../src/services/todos';
 import { auditRows, emptyDatabase } from '../database';
+import { undated } from '../todos';
 
 const TOKEN = 'test-token';
 const app = createApp();
@@ -24,7 +25,7 @@ const postJson = (body: string): RequestInit => ({
 
 beforeEach(async () => {
   await emptyDatabase();
-  await addFromCapture(openDb(env.DB), 'pickup', { memoryId: 'm1', createdAt: 1_000 }, ['Call Mum', 'Buy milk']);
+  await addFromCapture(openDb(env.DB), 'pickup', { memoryId: 'm1', createdAt: 1_000 }, undated('Call Mum', 'Buy milk'));
 });
 
 describe('GET /v1/todos', () => {
@@ -33,7 +34,7 @@ describe('GET /v1/todos', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       todos: [{
-        id: 'm1.0', memory_id: 'm1', title: 'Call Mum', status: 'new',
+        id: 'm1.0', memory_id: 'm1', title: 'Call Mum', due: null, status: 'new',
         reminder_list: null, reminder_id: null, synced_at: null, created_at: 1_000,
       }],
     });
