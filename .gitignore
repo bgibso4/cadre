@@ -1,5 +1,36 @@
+# This repo is public. Ignoring a file is a safety net, not a check: see "This repo is public" in CLAUDE.md.
+
+# Secrets
+.env*
+.dev.vars*
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
+*credentials*
+secrets/
+
+# Plans, specs, handoffs and agent notes
+docs/superpowers
+private/
+.superpowers/
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Personal data: databases, exports, backups, logs
+*.sqlite*
+*.db
+*.csv
+*.dump
+backups/
+exports/
+*.log
+
+# Build output
 node_modules/
 dist/
 coverage/
+.wrangler/
 *.tsbuildinfo
 .DS_Store

@@ -3,7 +3,8 @@
   "private": true,
   "description": "The Cadre platform: shared packages and Cloudflare Workers",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "workers/*"
   ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
