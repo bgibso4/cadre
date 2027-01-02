@@ -28,7 +28,7 @@ const pickUp = (memories: Memory[], { minutes = 15, answer = todoLines as (conte
 const ids = async () => (await list(openDb(env.DB), {})).map((todo) => todo.id);
 
 const note = (id: string, minutes: number, content = `todo:${id}`) =>
-  memory({ id, content, created_at: START + minutes * MINUTE });
+  memory({ id, content, created_at: START + Math.round(minutes * MINUTE) });
 
 beforeEach(async () => {
   await emptyDatabase();
@@ -78,23 +78,57 @@ describe('later runs', () => {
     if (content === `todo:${bad}`) throw new Error('3040: out of capacity');
     return todoLines(content);
   };
+  const DAY = 24 * 60;
 
-  it('keeps what came before a failure, and resumes from it', async () => {
+  it('picks up the captures around a failed one, and tries that one again', async () => {
+    const logs = captureLogs();
     const notes = [note('a', 1), note('b', 2), note('c', 3)];
-    await expect(pickUp(notes, { answer: failOn('b') })).rejects.toThrow('b');
-    expect(await ids()).toEqual(['a.0']);
+    await expect(pickUp(notes, { answer: failOn('b') })).rejects.toThrow('1 of 3');
+    expect(await ids()).toEqual(['a.0', 'c.0']);
+    expect(JSON.parse(logs[0]!.line)).toMatchObject({
+      job: 'pickup', memory_id: 'b', error: { name: 'ClassifierError', message: expect.stringContaining('3040') },
+    });
 
     const next = pickUp(notes, { minutes: 30 });
-    expect(await next).toEqual({ read: 2, added: 2 });
-    expect(next.read()).toEqual(['todo:b', 'todo:c']);
+    expect(await next).toEqual({ read: 2, added: 1 });
+    expect(next.read()).toEqual(['todo:b']);
     expect(await ids()).toEqual(['a.0', 'b.0', 'c.0']);
   });
 
-  it('does not skip a capture that shares its millisecond with the one before a failure', async () => {
-    const notes = [note('a', 1), note('b', 1)];
+  it('does not skip a failed capture that shares its millisecond with another', async () => {
+    captureLogs();
+    const notes = [note('a', 1), note('b', 1), note('c', 1)];
     await expect(pickUp(notes, { answer: failOn('b') })).rejects.toThrow();
     await pickUp(notes, { minutes: 30 });
-    expect(await ids()).toEqual(['a.0', 'b.0']);
+    expect(await ids()).toEqual(['a.0', 'b.0', 'c.0']);
+  });
+
+  it('gives up on a capture that still fails after a day, and says which', async () => {
+    const logs = captureLogs();
+    const notes = [note('a', 1), note('b', DAY)];
+    await expect(pickUp(notes, { minutes: DAY + 15, answer: failOn('a') })).rejects.toThrow();
+    expect(logs.map(({ line }) => JSON.parse(line))).toContainEqual(
+      { job: 'pickup', memory_id: 'a', warning: 'Gave up on this capture' },
+    );
+    expect(await pickUp(notes, { minutes: DAY + 30 })).toEqual({ read: 0, added: 0 });
+  });
+
+  it('gives up on nothing while everything fails, however long that lasts', async () => {
+    captureLogs();
+    const notes = [note('a', 1), note('b', 2)];
+    const down = () => { throw new Error('3040: out of capacity'); };
+    await expect(pickUp(notes, { minutes: 3 * DAY, answer: down })).rejects.toThrow('2 of 2');
+    expect(await pickUp(notes, { minutes: 3 * DAY + 15 })).toEqual({ read: 2, added: 2 });
+  });
+
+  it('spreads a long backlog over several runs, skipping none', async () => {
+    const notes = Array.from({ length: 250 }, (_, i) => note(`n${i}`, 1 + Math.floor(i / 3) / 100, 'plain'));
+    const first = await pickUp(notes);
+    expect(first.read).toBe(200);
+    const second = pickUp(notes, { minutes: 30 });
+    // The 199th to 201st share a millisecond, so the two already read are read again.
+    expect((await second).read).toBe(52);
+    expect(await pickUp(notes, { minutes: 45 })).toEqual({ read: 0, added: 0 });
   });
 
   it('adds nothing to a capture read twice, even when the model now answers differently', async () => {

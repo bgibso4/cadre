@@ -35,13 +35,16 @@ describe('capturesBetween', () => {
     await expect(capturesBetween(envWith(brain.fetcher), 0, 9)).rejects.toThrow(SecondBrainError);
   });
 
-  it("leaves out the second brain's own digests, which repeat earlier notes", async () => {
-    const brain = fakeSecondBrain([
-      memory({ id: 'note', created_at: 1 }),
-      memory({ id: 'digest', created_at: 2, source: 'system' }),
-    ]);
-    expect((await capturesBetween(envWith(brain.fetcher), 0, 9)).map((c) => c.id)).toEqual(['note']);
-  });
+  it.each(['system', 'claude-code', 'codex-session', 'email-gmail', 'calendar-google', 'notion'])(
+    'leaves out what the second brain collects by itself: %s',
+    async (source) => {
+      const brain = fakeSecondBrain([
+        memory({ id: 'note', created_at: 1 }),
+        memory({ id: 'automatic', created_at: 2, source }),
+      ]);
+      expect((await capturesBetween(envWith(brain.fetcher), 0, 9)).map((c) => c.id)).toEqual(['note']);
+    },
+  );
 
   it.each([401, 500])('reports a %i by its status, without the body', async (status) => {
     const error = await capturesBetween(answering(() => new Response('private note text', { status })), 0, 9).catch((e) => e);

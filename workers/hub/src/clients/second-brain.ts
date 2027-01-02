@@ -12,8 +12,16 @@ export class SecondBrainError extends LoggableError {
 
 /** The most `GET /list` returns at once. */
 const PAGE_SIZE = 100;
-/** The source of the digests it writes itself. They repeat earlier notes, so they are not captures. */
-const OWN_SOURCE = 'system';
+/**
+ * What it collects by itself, which is not a capture: its own digests and coding-session transcripts, which repeat
+ * notes, and copies of mail, calendars and files. The names are in its src/constants.ts.
+ */
+const AUTOMATIC_SOURCES = new Set([
+  'system',
+  'claude-code', 'codex-session', 'cursor-session', 'devin-session', 'opencode-session',
+  'calendar-google', 'calendar-outlook', 'calendar-icloud', 'email-gmail', 'email-icloud',
+  'notion', 'git-hook', 'obsidian',
+]);
 
 const pageSchema = listOf(object({ id: text(), content: text(), source: text(), created_at: integer() }));
 
@@ -33,7 +41,7 @@ export async function capturesBetween(env: Env, afterMs: number, beforeMs: numbe
     if (found.size === known) throw new SecondBrainError(`Over ${PAGE_SIZE} captures share one millisecond`);
   }
   return [...found.values()]
-    .filter(({ source }) => source !== OWN_SOURCE)
+    .filter(({ source }) => !AUTOMATIC_SOURCES.has(source))
     .map(({ id, content, createdAt }) => ({ id, content, createdAt }))
     .sort((a, b) => a.createdAt - b.createdAt);
 }
