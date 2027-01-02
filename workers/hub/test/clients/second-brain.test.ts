@@ -44,7 +44,10 @@ describe('capturesBetween', () => {
     expect(warnings).toEqual([{ warning: '100 or more captures share the millisecond 5, so some may be missing' }]);
   });
 
-  it.each(['system', 'claude-code', 'codex-session', 'email-gmail', 'calendar-google', 'notion'])(
+  it.each([
+    'system', 'claude-code', 'codex-session', 'cursor-session', 'devin-session', 'opencode-session', 'calendar-google',
+    'calendar-outlook', 'calendar-icloud', 'email-gmail', 'email-icloud', 'notion', 'git-hook', 'obsidian',
+  ])(
     'leaves out what the second brain collects by itself: %s',
     async (source) => {
       const brain = fakeSecondBrain([

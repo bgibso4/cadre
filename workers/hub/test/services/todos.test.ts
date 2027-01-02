@@ -53,6 +53,15 @@ describe('addFromCapture', () => {
     expect(await auditRows()).toHaveLength(1);
   });
 
+  it('stores all of the to-dos or none', async () => {
+    await env.DB.prepare(
+      "INSERT INTO todos (id, memory_id, title, status, created_at) VALUES ('m1.1', 'm1', 'Buy milk', 'new', 1000)",
+    ).run();
+    expect(await addFromCapture(db, 'pickup', capture, undated('Call Mum', 'Buy bread'))).toBe(0);
+    expect((await list(db, {})).map((t) => t.id)).toEqual(['m1.1']);
+    expect(await auditRows()).toEqual([]);
+  });
+
   it('stores when a to-do is due', async () => {
     await addFromCapture(db, 'pickup', capture, [{ title: 'Call Mum', due: '2027-01-02T09:00' }]);
     expect((await list(db, {}))[0]!.due).toBe('2027-01-02T09:00');

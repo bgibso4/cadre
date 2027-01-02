@@ -23,6 +23,9 @@ export const text = (
   return wrap(type);
 };
 
+/** Text, or '' in place of anything else, for a part that isn't worth refusing the whole over. */
+export const textOrEmpty = (): Schema<string> => wrap(z.string().catch(''));
+
 export const flag = (): Schema<boolean> => wrap(z.boolean());
 
 export const integer = (): Schema<number> => wrap(z.number().int());

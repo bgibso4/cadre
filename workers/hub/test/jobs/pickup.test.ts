@@ -123,20 +123,47 @@ describe('later runs', () => {
 
     const next = pickUp([...notes, note('c', 16)], { minutes: 30 });
     await next;
-    expect(next.read()).toEqual(['todo:a', 'todo:c']);
+    expect(next.read()).toEqual(['todo:c', 'todo:a']);
     expect(await pickUp(notes, { minutes: 45 })).toEqual({ read: 0, added: 0 });
   });
 
+  /** Runs in which `a` fails and a new note succeeds, at these minutes. */
+  const failBesideOthers = async (minutes: number[]) => {
+    for (const at of minutes) {
+      const notes = [note('a', 1), note(`ok${at}`, at - 5)];
+      await expect(pickUp(notes, { minutes: at, answer: failOn('a') })).rejects.toThrow('1 of 2');
+    }
+  };
+  const retried = async (minutes: number) => {
+    const run = pickUp([note('a', 1)], { minutes });
+    await run;
+    return run.read();
+  };
+
   it('gives up on a capture that has failed for a day while others succeed, and says which', async () => {
     const logs = captureLogs();
-    const notes = [note('a', 1), note('b', 2), note('c', DAY + 20)];
     const gaveUp = () => logs.map(({ line }) => JSON.parse(line)).filter((entry) => entry.warning);
-    await expect(pickUp(notes, { answer: failOn('a') })).rejects.toThrow();
+    await failBesideOthers([15, 30, 45, 60]);
     expect(gaveUp()).toEqual([]);
 
-    await expect(pickUp(notes, { minutes: DAY + 30, answer: failOn('a') })).rejects.toThrow();
+    await failBesideOthers([DAY + 30]);
     expect(gaveUp()).toEqual([{ job: 'pickup', memory_id: 'a', warning: 'Gave up on this capture' }]);
-    expect(await pickUp(notes, { minutes: DAY + 45 })).toEqual({ read: 0, added: 0 });
+    expect(await retried(DAY + 45)).toEqual([]);
+  });
+
+  it('does not give up within a day, however often it fails', async () => {
+    captureLogs();
+    await failBesideOthers([15, 30, 45, 60, 75, 90, 105]);
+    expect(await retried(120)).toEqual(['todo:a']);
+  });
+
+  it('does not count an outage towards giving up', async () => {
+    captureLogs();
+    await failBesideOthers([15]);
+    const down = () => { throw new Error('3040: out of capacity'); };
+    for (const at of [30, DAY, 2 * DAY]) await expect(pickUp([note('a', 1)], { minutes: at, answer: down })).rejects.toThrow('1 of 1');
+    await failBesideOthers([2 * DAY + 15]);
+    expect(await retried(2 * DAY + 30)).toEqual(['todo:a']);
   });
 
   it('tries an old capture for a full day when it first fails after a long outage', async () => {
@@ -157,7 +184,9 @@ describe('later runs', () => {
     captureLogs();
     const notes = [note('a', 1), note('b', 2)];
     const down = () => { throw new Error('3040: out of capacity'); };
-    await expect(pickUp(notes, { minutes: 3 * DAY, answer: down })).rejects.toThrow('2 of 2');
+    for (const at of [15, 30, 45, 60, 75, 3 * DAY]) {
+      await expect(pickUp(notes, { minutes: at, answer: down })).rejects.toThrow('2 of 2');
+    }
     expect(await pickUp(notes, { minutes: 3 * DAY + 15 })).toEqual({ read: 2, added: 2 });
   });
 
@@ -191,6 +220,70 @@ describe('later runs', () => {
     expect(logs).toHaveLength(1);
     expect(JSON.parse(logs[0]!.line)).toMatchObject({ job: 'pickup', memory_id: 'a' });
     expect(logs[0]!.line).not.toContain('private');
+  });
+
+  it('keeps trying a failed capture that has become unreadable, and says so', async () => {
+    const logs = captureLogs();
+    await failBesideOthers([15]);
+    const broken = { ...note('a', 1), source: null as unknown as string };
+    await expect(pickUp([broken], { minutes: 30 })).rejects.toThrow('1 of 1');
+    expect(JSON.parse(logs.at(-1)!.line)).toEqual({ job: 'pickup', memory_id: 'a', warning: 'Unreadable capture' });
+    expect(await retried(45)).toEqual(['todo:a']);
+  });
+
+  it('tries only the failed one of two captures made in the same millisecond', async () => {
+    captureLogs();
+    const notes = [note('a', 1), note('b', 1, 'The sky was pink')];
+    await expect(pickUp(notes, { answer: failOn('a') })).rejects.toThrow('1 of 2');
+    const next = pickUp(notes, { minutes: 30 });
+    await next;
+    expect(next.read()).toEqual(['todo:a']);
+  });
+
+  it('tries a failed capture once more when the run dies while saving its progress', async () => {
+    captureLogs();
+    const notes = [note('a', 1), note('b', 2)];
+    const put = env.STATE.put.bind(env.STATE);
+    const dying = vi.spyOn(env.STATE, 'put').mockImplementationOnce(put as never).mockRejectedValueOnce(new Error('died'));
+    await expect(pickUp(notes, { answer: failOn('a') })).rejects.toThrow('died');
+    dying.mockRestore();
+    const next = pickUp(notes, { minutes: 30, answer: () => ({ todos: [] }) });
+    await next;
+    expect(next.read()).toEqual(['todo:a']); // once, though it is both new and waiting to be tried again
+  });
+
+  it('keeps a failed capture that an overlapping run has just saved', async () => {
+    captureLogs();
+    await failBesideOthers([15]);
+    const overlapping = { id: 'y', createdAt: START + 20 * MINUTE, failingSince: START, failures: 1 };
+    const notes = [note('a', 1), note('y', 20)];
+    const { ai } = fakeAi(() => ({ todos: [] }));
+    const slow = { run: async (...args: Parameters<Ai['run']>) => {
+      await env.STATE.put('pickup:retries', JSON.stringify([overlapping]));
+      return ai.run(...args);
+    } } as unknown as Ai;
+    // It looked before `y` was made.
+    await runPickup({ ...env, AI: slow, SECOND_BRAIN: fakeSecondBrain(notes).fetcher }, START + 20 * MINUTE);
+    await env.STATE.put('pickup:cursor', String(START + 25 * MINUTE));
+
+    const next = pickUp(notes, { minutes: 45 });
+    await next;
+    expect(next.read()).toEqual(['todo:y']);
+  });
+
+  it('stops after 10 minutes and leaves the rest for the next run, failed ones included', async () => {
+    captureLogs();
+    await failBesideOthers([15]);
+    const notes = [note('a', 1), note('b', 16), note('c', 17), note('d', 18)];
+    let clock = Date.now();
+    const time = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const slowly = (content: string) => { clock += 6 * MINUTE; return todoLines(content); };
+    expect(await pickUp(notes, { minutes: 30, answer: slowly })).toEqual({ read: 2, added: 2 });
+    time.mockRestore();
+
+    const next = pickUp(notes, { minutes: 45 });
+    await next;
+    expect(next.read()).toEqual(['todo:d', 'todo:a']);
   });
 
   it('logs what may have been missed, by id', async () => {

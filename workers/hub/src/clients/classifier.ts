@@ -1,7 +1,7 @@
 // The gateway to Workers AI: the only file that calls it.
 import { daysFrom } from '../dates';
 import { LoggableError } from '../errors';
-import { jsonSchemaOf, listOf, object, parseEach, text, type Infer } from '../gateways/schema';
+import { jsonSchemaOf, listOf, object, parseEach, text, textOrEmpty, type Infer } from '../gateways/schema';
 
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 /** About 5,000 tokens. The model takes 24,000, and a note over its limit would fail on every run. */
@@ -10,22 +10,31 @@ const MAX_NOTE_LENGTH = 20_000;
 const MAX_TODOS = 30;
 /** Room for 30 full to-dos. The model's own default would cut a long answer off. */
 const MAX_ANSWER_TOKENS = 4_096;
+/** A full answer takes about 12 seconds. A call that hangs would hold up every note after it. */
+const TIMEOUT_MS = 60_000;
 
 /** How many days the model is shown. It reads a date off a list far better than it counts to one. */
 const CALENDAR_DAYS = 35;
 
+/** What the model is asked for. */
+const answerSchema = object({
+  todos: listOf(
+    object({ title: text({ min: 1, max: 200 }), when: text({ max: 100 }), date: text({ max: 30 }), time: text({ max: 20 }) }),
+    { max: MAX_TODOS },
+  ),
+});
+
+/** What is accepted: anything with a title. A date or time that can't be read mustn't cost the to-do. */
 const foundTodoSchema = object({
-  title: text({ min: 1, max: 200, trim: true }),
+  title: text({ min: 1, trim: true }),
   /** The speaker's words for when to do it, such as "tomorrow at 3". The last three are empty if there are none. */
-  when: text({ max: 100 }),
+  when: textOrEmpty(),
   /** The name of a day, such as "Sunday January 10", as the model worked it out from `when`. Unchecked. */
-  date: text({ max: 30 }),
+  date: textOrEmpty(),
   /** `HH:MM`. Unchecked. */
-  time: text({ max: 20 }),
+  time: textOrEmpty(),
 });
 export type FoundTodo = Infer<typeof foundTodoSchema>;
-
-const answerSchema = object({ todos: listOf(foundTodoSchema, { max: MAX_TODOS }) });
 
 // Without the compact example the model garbles every title after the first: JSON mode allows no space there.
 const instructions = (madeAt: string) => {
@@ -72,7 +81,7 @@ const UNUSABLE: Findings = { todos: [], warnings: ['Unusable answer'] };
 export async function findTodos(ai: Ai, content: string, madeAt: string): Promise<Findings> {
   let response: unknown;
   try {
-    const output = await ai.run(MODEL, {
+    const output = await inTime(ai.run(MODEL, {
       messages: [
         { role: 'system', content: instructions(madeAt) },
         { role: 'user', content: content.slice(0, MAX_NOTE_LENGTH) },
@@ -80,9 +89,10 @@ export async function findTodos(ai: Ai, content: string, madeAt: string): Promis
       response_format: { type: 'json_schema', json_schema: jsonSchemaOf(answerSchema) },
       max_tokens: MAX_ANSWER_TOKENS,
       temperature: 0,
-    });
+    }));
     response = (output as { response?: unknown }).response;
   } catch (error) {
+    if (error instanceof ClassifierError) throw error;
     const message = error instanceof Error ? error.message : '';
     // About this one note, so trying again won't help.
     if (message.includes("JSON Mode couldn't be met")) return UNUSABLE;
@@ -91,6 +101,18 @@ export async function findTodos(ai: Ai, content: string, madeAt: string): Promis
   const { todos, warnings } = readAnswer(response);
   const cut = content.length > MAX_NOTE_LENGTH ? [`Only read the first ${MAX_NOTE_LENGTH} characters`] : [];
   return { todos, warnings: [...cut, ...warnings] };
+}
+
+async function inTime<T>(call: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ClassifierError(`Workers AI took over ${TIMEOUT_MS / 1000} seconds`)), TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([call, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The model sends its JSON as an object, or sometimes as text. One bad entry doesn't cost the others. */

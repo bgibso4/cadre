@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ClassifierError, findTodos } from '../../src/clients/classifier';
 import { fakeAi } from '../classifier';
 import { found } from '../todos';
@@ -20,12 +20,36 @@ describe('findTodos', () => {
   it.each([
     ['an empty title', found('')],
     ['a blank title', found('  ')],
-    ['a title over 200 characters', found('x'.repeat(201))],
     ['a title that is not text', 1],
   ])('leaves out an entry with %s, keeps the rest, and says so', async (_, bad) => {
     expect(await findTodos(answering({ todos: [found('Call Mum'), bad, found('Buy milk')] }), 'note', MADE_AT)).toEqual({
       todos: [found('Call Mum'), found('Buy milk')], warnings: ['Unusable entries left out: 1'],
     });
+  });
+
+  it.each([
+    ['a null date and time', { title: 'Call Mum', when: '', date: null, time: null }, {}],
+    ['no date or time', { title: 'Call Mum', when: 'soon' }, { when: 'soon' }],
+    ['long ones', found('Call Mum', { when: 'w'.repeat(101), date: 'd'.repeat(31), time: 't'.repeat(21) }),
+      { when: 'w'.repeat(101), date: 'd'.repeat(31), time: 't'.repeat(21) }],
+  ])('keeps a to-do with %s', async (_, entry, fields) => {
+    expect(await findTodos(answering({ todos: [entry] }), 'note', MADE_AT)).toEqual({ todos: [found('Call Mum', fields)], warnings: [] });
+  });
+
+  it('keeps a title longer than it asked for', async () => {
+    expect((await findTodos(answering({ todos: [found('x'.repeat(201))] }), 'note', MADE_AT)).todos).toHaveLength(1);
+  });
+
+  it('gives up on a call that hangs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const hanging = { run: () => new Promise(() => {}) } as unknown as Ai;
+      const error = findTodos(hanging, 'note', MADE_AT).catch((e) => e);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await Promise.race([error, Promise.resolve().then(() => 'still waiting')])).toBeInstanceOf(ClassifierError);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([30, 31])('keeps the first 30 of %i to-dos, and says some may be missing', async (count) => {
