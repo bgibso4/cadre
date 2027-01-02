@@ -12,6 +12,7 @@ const todoSchema = object({
   id: text(),
   memoryId: text(),
   title: text(),
+  due: text().nullable(),
   status: todoStatusSchema,
   reminderList: text().nullable(),
   reminderId: text().nullable(),

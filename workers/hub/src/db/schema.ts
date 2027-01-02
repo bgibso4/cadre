@@ -11,6 +11,8 @@ export const todos = sqliteTable(
     id: text('id').primaryKey(),
     memoryId: text('memory_id').notNull(),
     title: text('title').notNull(),
+    /** A local time, `YYYY-MM-DDTHH:MM`, or null if the speaker gave none. */
+    due: text('due'),
     status: text('status', { enum: TODO_STATUSES }).notNull(),
     reminderList: text('reminder_list'),
     reminderId: text('reminder_id'),
