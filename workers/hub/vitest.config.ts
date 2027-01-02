@@ -10,6 +10,8 @@ export default defineConfig(async () => ({
       {
         plugins: [
           cloudflareTest({
+            // Workers AI only runs on the real account, so without this the tests would sign in to it.
+            remoteBindings: false,
             wrangler: { configPath: './wrangler.jsonc' },
             miniflare: { bindings: { TEST_MIGRATIONS: await readD1Migrations('./migrations') } },
           }),

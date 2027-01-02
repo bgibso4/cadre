@@ -26,6 +26,7 @@ export type Audit = { client: string; action: string; at: number };
 export interface Db {
   /** Adds the to-dos whose ids are new, and returns how many that was. */
   insertTodos(rows: Todo[], audit: Audit): Promise<number>;
+  hasTodo(id: string): Promise<boolean>;
   /** Oldest first. */
   findTodos(filter: { status?: TodoStatus; limit: number }): Promise<Todo[]>;
   /** Changes the to-do if its status is still `from`. Returns it as it now stands, or null if there is none. */
@@ -65,6 +66,11 @@ export function openDb(d1: D1Database): Db {
       if (!first) return 0;
       const results = await run(db.batch([first, ...rest]));
       return results.filter((result, i) => i % 2 === 0 && result.meta.changes > 0).length;
+    },
+
+    async hasTodo(id) {
+      const rows = await run(db.select({ id: todos.id }).from(todos).where(eq(todos.id, id)));
+      return rows.length > 0;
     },
 
     async findTodos({ status, limit }) {
