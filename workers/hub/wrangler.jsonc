@@ -8,19 +8,28 @@
   "d1_databases": [{ "binding": "DB", "database_name": "cadre-hub-dev", "migrations_dir": "migrations" }],
   "ratelimits": [{ "name": "FAILED_SIGN_INS", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
   "services": [{ "binding": "SECOND_BRAIN", "service": "second-brain" }],
-  // The staging and production databases don't exist yet; their ids are added when they're created.
+  // Always the real account, even in local development. Tests turn it off.
+  "ai": { "binding": "AI", "remote": true },
+  "kv_namespaces": [{ "binding": "STATE" }],
+  // Only production has a cron. To run the pickup here, use `wrangler dev --test-scheduled`.
+  // The staging and production databases and KV namespaces don't exist yet; their ids are added when they're created.
   "env": {
     "staging": {
       "name": "cadre-hub-staging",
       "d1_databases": [{ "binding": "DB", "database_name": "cadre-hub-staging", "migrations_dir": "migrations" }],
       "ratelimits": [{ "name": "FAILED_SIGN_INS", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }],
-      "services": [{ "binding": "SECOND_BRAIN", "service": "second-brain" }]
+      "services": [{ "binding": "SECOND_BRAIN", "service": "second-brain" }],
+      "ai": { "binding": "AI" },
+      "kv_namespaces": [{ "binding": "STATE" }]
     },
     "production": {
       "name": "cadre-hub",
       "d1_databases": [{ "binding": "DB", "database_name": "cadre-hub", "migrations_dir": "migrations" }],
       "ratelimits": [{ "name": "FAILED_SIGN_INS", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } }],
-      "services": [{ "binding": "SECOND_BRAIN", "service": "second-brain" }]
+      "services": [{ "binding": "SECOND_BRAIN", "service": "second-brain" }],
+      "ai": { "binding": "AI" },
+      "kv_namespaces": [{ "binding": "STATE" }],
+      "triggers": { "crons": ["*/15 * * * *"] }
     }
   }
 }

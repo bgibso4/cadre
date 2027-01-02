@@ -12,8 +12,12 @@ export interface Schema<T> {
 /** The type a schema describes. */
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 
-export const text = (limits: { max?: number } = {}): Schema<string> =>
-  wrap(limits.max === undefined ? z.string() : z.string().max(limits.max));
+export const text = ({ min = 0, max = Infinity }: { min?: number; max?: number } = {}): Schema<string> => {
+  let type = z.string();
+  if (min > 0) type = type.min(min);
+  if (max < Infinity) type = type.max(max);
+  return wrap(type);
+};
 
 export const integer = (): Schema<number> => wrap(z.number().int());
 
@@ -24,7 +28,10 @@ export const integerFromText = (limits: { min: number; max: number }): Schema<nu
 export const oneOf = <const T extends readonly [string, ...string[]]>(values: T): Schema<T[number]> =>
   wrap(z.enum(values) as z.ZodType<T[number]>);
 
-export const listOf = <T>(item: Schema<T>): Schema<T[]> => wrap(z.array(zodOf(item)));
+export const listOf = <T>(item: Schema<T>, limits: { max?: number } = {}): Schema<T[]> => {
+  const type = z.array(zodOf(item));
+  return wrap(limits.max === undefined ? type : type.max(limits.max));
+};
 
 type Shape = Record<string, Schema<unknown>>;
 type OptionalKeys<S extends Shape> = { [K in keyof S]: undefined extends Infer<S[K]> ? K : never }[keyof S];
@@ -49,6 +56,9 @@ function wrap<T>(type: z.ZodType<T>): Schema<T> {
   zodTypes.set(schema, type);
   return schema;
 }
+
+/** The same description as JSON Schema, for an outside system that has to follow it. */
+export const jsonSchemaOf = (schema: Schema<unknown>): object => z.toJSONSchema(zodOf(schema));
 
 /** For the HTTP gateway only, whose OpenAPI library reads Zod's own types. Replace the two together. */
 export function zodOf<T>(schema: Schema<T>): z.ZodType<T> {

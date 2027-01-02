@@ -3,6 +3,8 @@ import type { Db, Todo, TodoStatus } from '../db';
 const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 100;
 
+const todoId = (memoryId: string, index: number) => `${memoryId}.${index}`;
+
 /** Stores the to-dos found in a capture and returns how many were added. Safe to repeat. */
 export async function addFromCapture(
   db: Db,
@@ -11,7 +13,7 @@ export async function addFromCapture(
   titles: string[],
 ): Promise<number> {
   const rows = titles.map((title, index): Todo => ({
-    id: `${capture.memoryId}.${index}`,
+    id: todoId(capture.memoryId, index),
     memoryId: capture.memoryId,
     title,
     status: 'new',
@@ -21,6 +23,11 @@ export async function addFromCapture(
     createdAt: capture.createdAt,
   }));
   return db.insertTodos(rows, { client, action: 'create', at: Date.now() });
+}
+
+/** Whether a capture's to-dos are already stored. */
+export async function hasTodosFrom(db: Db, memoryId: string): Promise<boolean> {
+  return db.hasTodo(todoId(memoryId, 0));
 }
 
 /** Oldest first. */

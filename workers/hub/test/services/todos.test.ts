@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb } from '../../src/db';
-import { addFromCapture, list, markSynced } from '../../src/services/todos';
+import { addFromCapture, hasTodosFrom, list, markSynced } from '../../src/services/todos';
 import { auditRows, emptyDatabase, setStatus } from '../database';
 
 const db = openDb(env.DB);
@@ -37,6 +37,13 @@ describe('addFromCapture', () => {
   it('adds nothing for a capture without to-dos', async () => {
     expect(await addFromCapture(db, 'pickup', capture, [])).toBe(0);
   });
+});
+
+it('hasTodosFrom tells whether a capture already has to-dos', async () => {
+  expect(await hasTodosFrom(db, 'm1')).toBe(false);
+  await addFromCapture(db, 'pickup', capture, ['Call Mum']);
+  expect(await hasTodosFrom(db, 'm1')).toBe(true);
+  expect(await hasTodosFrom(db, 'm')).toBe(false);
 });
 
 describe('list', () => {

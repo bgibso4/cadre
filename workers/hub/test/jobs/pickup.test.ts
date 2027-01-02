@@ -1,0 +1,121 @@
+import { env } from 'cloudflare:workers';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openDb } from '../../src/db';
+import { runPickup } from '../../src/jobs/pickup';
+import { list } from '../../src/services/todos';
+import { fakeAi } from '../classifier';
+import { auditRows, emptyDatabase } from '../database';
+import { captureLogs } from '../logs';
+import { fakeSecondBrain, memory, type Memory } from '../second-brain';
+
+const MINUTE = 60_000;
+const START = 1_000 * MINUTE;
+
+/** Every "todo:" line of a note is a to-do. */
+const todoLines = (content: string) => ({
+  todos: content.split('\n').filter((line) => line.startsWith('todo:')).map((line) => line.slice(5)),
+});
+
+/** The pickup over these notes, `minutes` after the first run. */
+const pickUp = (memories: Memory[], { minutes = 15, answer = todoLines as (content: string) => unknown } = {}) => {
+  const { ai, calls } = fakeAi(answer);
+  const run = runPickup(
+    { ...env, AI: ai, SECOND_BRAIN: fakeSecondBrain(memories).fetcher, SECOND_BRAIN_TOKEN: 't' },
+    START + minutes * MINUTE,
+  );
+  return Object.assign(run, { read: () => calls.map(({ input }) => input.messages.at(-1).content as string) });
+};
+const ids = async () => (await list(openDb(env.DB), {})).map((todo) => todo.id);
+
+const note = (id: string, minutes: number, content = `todo:${id}`) =>
+  memory({ id, content, created_at: START + minutes * MINUTE });
+
+beforeEach(async () => {
+  await emptyDatabase();
+  await env.STATE.delete('pickup:cursor');
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('the first run', () => {
+  it('adds nothing, and leaves older captures alone for good', async () => {
+    const old = [note('old', -10)];
+    expect(await pickUp(old, { minutes: 0 })).toEqual({ read: 0, added: 0 });
+    expect(await pickUp(old)).toEqual({ read: 0, added: 0 });
+    expect(await ids()).toEqual([]);
+  });
+});
+
+describe('later runs', () => {
+  beforeEach(async () => {
+    await pickUp([], { minutes: 0 });
+  });
+
+  it('adds each to-do of a capture, and none for a plain note', async () => {
+    const notes = [note('a', 1, 'todo:Call Mum\ntodo:Buy milk'), note('b', 2, 'The sky was pink')];
+    expect(await pickUp(notes)).toEqual({ read: 2, added: 2 });
+
+    const todos = await list(openDb(env.DB), {});
+    expect(todos.map(({ id, title, createdAt }) => ({ id, title, createdAt }))).toEqual([
+      { id: 'a.0', title: 'Call Mum', createdAt: START + MINUTE },
+      { id: 'a.1', title: 'Buy milk', createdAt: START + MINUTE },
+    ]);
+    expect((await auditRows()).map((row) => row.client)).toEqual(['pickup', 'pickup']);
+  });
+
+  it('does not read a capture again', async () => {
+    const notes = [note('a', 1), note('b', 2, 'The sky was pink')];
+    await pickUp(notes);
+    expect(await pickUp(notes, { minutes: 30 })).toEqual({ read: 0, added: 0 });
+  });
+
+  it('leaves a capture made 30 seconds ago for the next run', async () => {
+    const notes = [note('a', 14.5)];
+    expect(await pickUp(notes)).toEqual({ read: 0, added: 0 });
+    expect(await pickUp(notes, { minutes: 30 })).toEqual({ read: 1, added: 1 });
+  });
+
+  const failOn = (bad: string) => (content: string) => {
+    if (content === `todo:${bad}`) throw new Error('3040: out of capacity');
+    return todoLines(content);
+  };
+
+  it('keeps what came before a failure, and resumes from it', async () => {
+    const notes = [note('a', 1), note('b', 2), note('c', 3)];
+    await expect(pickUp(notes, { answer: failOn('b') })).rejects.toThrow('b');
+    expect(await ids()).toEqual(['a.0']);
+
+    const next = pickUp(notes, { minutes: 30 });
+    expect(await next).toEqual({ read: 2, added: 2 });
+    expect(next.read()).toEqual(['todo:b', 'todo:c']);
+    expect(await ids()).toEqual(['a.0', 'b.0', 'c.0']);
+  });
+
+  it('does not skip a capture that shares its millisecond with the one before a failure', async () => {
+    const notes = [note('a', 1), note('b', 1)];
+    await expect(pickUp(notes, { answer: failOn('b') })).rejects.toThrow();
+    await pickUp(notes, { minutes: 30 });
+    expect(await ids()).toEqual(['a.0', 'b.0']);
+  });
+
+  it('adds nothing to a capture read twice, even when the model now answers differently', async () => {
+    const notes = [note('a', 1)];
+    await pickUp(notes);
+    await env.STATE.put('pickup:cursor', String(START)); // as if the last run died before saving its progress
+
+    const again = pickUp(notes, { answer: () => ({ todos: ['Something else', 'And more'] }) });
+    expect(await again).toEqual({ read: 1, added: 0 });
+    expect(again.read()).toEqual([]);
+    expect(await ids()).toEqual(['a.0']);
+  });
+
+  it('passes over an unusable answer, logging the id and not the note', async () => {
+    const logs = captureLogs();
+    const notes = [note('a', 1, 'private note text'), note('b', 2)];
+    const answer = (content: string) => (content.startsWith('private') ? 'private nonsense' : todoLines(content));
+
+    expect(await pickUp(notes, { answer })).toEqual({ read: 2, added: 1 });
+    expect(logs).toHaveLength(1);
+    expect(JSON.parse(logs[0]!.line)).toMatchObject({ job: 'pickup', memory_id: 'a' });
+    expect(logs[0]!.line).not.toContain('private');
+  });
+});

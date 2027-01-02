@@ -1,17 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app';
-
-/** Everything written to any console method, one entry per call. */
-function captureLogs(): { level: string; line: string }[] {
-  const logs: { level: string; line: string }[] = [];
-  for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
-    vi.spyOn(console, level).mockImplementation((...args) => {
-      logs.push({ level, line: args.map(String).join(' ') });
-    });
-  }
-  return logs;
-}
+import { captureLogs } from './logs';
 
 const get = (path: string, bindings = env, headers = {}) =>
   createApp().fetch(new Request(`https://hub.test${path}`, { headers }), bindings);
