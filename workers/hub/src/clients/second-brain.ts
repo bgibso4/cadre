@@ -1,9 +1,11 @@
 // The gateway to the second brain: the only file that knows its API. It is reached over a service binding.
 import type { Env } from '../env';
 import { LoggableError } from '../errors';
-import { integer, listOf, object, text } from '../gateways/schema';
+import { integer, object, parseEach, text } from '../gateways/schema';
 
 export type Capture = { id: string; content: string; createdAt: number };
+/** Something that may have been missed. Safe to log: it never quotes a note. */
+export type CaptureWarning = { memory_id?: string; warning: string };
 
 /** The second brain refused a request or can't be read. Never quotes what it answered. */
 export class SecondBrainError extends LoggableError {
@@ -23,27 +25,40 @@ const AUTOMATIC_SOURCES = new Set([
   'notion', 'git-hook', 'obsidian',
 ]);
 
-const pageSchema = listOf(object({ id: text(), content: text(), source: text(), created_at: integer() }));
+const rowSchema = object({ id: text(), content: text(), source: text(), created_at: integer() });
+const idSchema = object({ id: text() });
 
 /** Every capture made from `afterMs` to `beforeMs`, both included, oldest first. */
-export async function capturesBetween(env: Env, afterMs: number, beforeMs: number): Promise<Capture[]> {
+export async function capturesBetween(
+  env: Env,
+  afterMs: number,
+  beforeMs: number,
+): Promise<{ captures: Capture[]; warnings: CaptureWarning[] }> {
   const found = new Map<string, Capture & { source: string }>();
+  const warnings: CaptureWarning[] = [];
   let before = beforeMs;
-  for (;;) {
-    const page = await fetchPage(env, afterMs, before);
+  while (before >= afterMs) {
+    const { good, bad } = await fetchPage(env, afterMs, before);
+    for (const row of bad) warnings.push({ memory_id: idOf(row), warning: 'Unreadable capture' });
     const known = found.size;
-    for (const { created_at: createdAt, ...row } of page) {
+    for (const { created_at: createdAt, ...row } of good) {
       found.set(row.id, { ...row, createdAt });
       before = Math.min(before, createdAt);
     }
-    if (page.length < PAGE_SIZE) break;
-    // The next page starts on this one's last millisecond, which another capture may share.
-    if (found.size === known) throw new SecondBrainError(`Over ${PAGE_SIZE} captures share one millisecond`);
+    if (good.length + bad.length < PAGE_SIZE) break;
+    if (good.length === 0) throw new SecondBrainError(`None of ${PAGE_SIZE} captures can be read`);
+    // The next page starts on this one's last millisecond, which another capture may share. If that brings nothing
+    // new, the millisecond fills a page by itself, and what is past the page can't be asked for.
+    if (found.size === known) {
+      warnings.push({ warning: `${PAGE_SIZE} or more captures share the millisecond ${before}, so some may be missing` });
+      before -= 1;
+    }
   }
-  return [...found.values()]
+  const captures = [...found.values()]
     .filter(({ source }) => !AUTOMATIC_SOURCES.has(source))
     .map(({ id, content, createdAt }) => ({ id, content, createdAt }))
     .sort((a, b) => a.createdAt - b.createdAt);
+  return { captures, warnings };
 }
 
 /** Newest first. */
@@ -53,5 +68,7 @@ async function fetchPage(env: Env, after: number, before: number) {
     { headers: { Authorization: `Bearer ${env.SECOND_BRAIN_TOKEN}` } },
   );
   if (!response.ok) throw new SecondBrainError(`Second brain answered ${response.status}`);
-  return pageSchema.parse(await response.json());
+  return parseEach(rowSchema, await response.json());
 }
+
+const idOf = (row: unknown): string => parseEach(idSchema, [row]).good[0]?.id ?? 'unknown';

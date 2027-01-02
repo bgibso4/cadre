@@ -1,29 +1,40 @@
 // The gateway to Workers AI: the only file that calls it.
 import { daysFrom } from '../dates';
 import { LoggableError } from '../errors';
-import { jsonSchemaOf, listOf, object, text, type Infer } from '../gateways/schema';
+import { jsonSchemaOf, listOf, object, parseEach, text, textOrEmpty, type Infer } from '../gateways/schema';
 
 const MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 /** About 5,000 tokens. The model takes 24,000, and a note over its limit would fail on every run. */
 const MAX_NOTE_LENGTH = 20_000;
-/** Room for 10 full to-dos. The model's own default would cut a long answer off. */
-const MAX_ANSWER_TOKENS = 2_048;
+/** The most to-dos one note can give. */
+const MAX_TODOS = 30;
+/** Room for 30 full to-dos. The model's own default would cut a long answer off. */
+const MAX_ANSWER_TOKENS = 4_096;
+/** A full answer takes about 12 seconds. A call that hangs would hold up every note after it. */
+const TIMEOUT_MS = 60_000;
 
 /** How many days the model is shown. It reads a date off a list far better than it counts to one. */
 const CALENDAR_DAYS = 35;
 
+/** What the model is asked for. */
+const answerSchema = object({
+  todos: listOf(
+    object({ title: text({ min: 1, max: 200 }), when: text({ max: 100 }), date: text({ max: 30 }), time: text({ max: 20 }) }),
+    { max: MAX_TODOS },
+  ),
+});
+
+/** What is accepted: anything with a title. A date or time that can't be read mustn't cost the to-do. */
 const foundTodoSchema = object({
-  title: text({ min: 1, max: 200 }),
+  title: text({ min: 1, trim: true }),
   /** The speaker's words for when to do it, such as "tomorrow at 3". The last three are empty if there are none. */
-  when: text({ max: 100 }),
+  when: textOrEmpty(),
   /** The name of a day, such as "Sunday January 10", as the model worked it out from `when`. Unchecked. */
-  date: text({ max: 30 }),
+  date: textOrEmpty(),
   /** `HH:MM`. Unchecked. */
-  time: text({ max: 20 }),
+  time: textOrEmpty(),
 });
 export type FoundTodo = Infer<typeof foundTodoSchema>;
-
-const answerSchema = object({ todos: listOf(foundTodoSchema, { max: 10 }) });
 
 // Without the compact example the model garbles every title after the first: JSON mode allows no space there.
 const instructions = (madeAt: string) => {
@@ -44,7 +55,7 @@ Answer with one entry per to-do:
 - "time": the time of day in "when", as 24-hour HH:MM. "Sunday evening at 6" is 18:00. If they name only a part of the day, use 09:00 for "morning", 14:00 for "afternoon" and 19:00 for "evening" or "tonight". Most notes only give a day: then leave it empty, and never guess.
 
 A date that belongs to the thing and not to the task stays in "title", with "when", "date" and "time" empty: in "book a table for Saturday at 7", the table is for Saturday, but the booking can be done any time.
-Split separate tasks into separate entries. Keep the details of one task together. At most 10 entries, each title 200 characters or fewer. If there is no to-do, answer with an empty list.
+Split separate tasks into separate entries. Keep the details of one task together. At most ${MAX_TODOS} entries, each title 200 characters or fewer. If there is no to-do, answer with an empty list.
 
 Answer in compact JSON, with no spaces between items.
 Example note, made on Monday March 2: Right, I have to water the plants, and feed the cat tomorrow before nine
@@ -61,11 +72,16 @@ export class ClassifierError extends LoggableError {
   override name = 'ClassifierError';
 }
 
-/** The to-dos in a note made at the local time `madeAt`, or null if the model's answer can't be used. */
-export async function findTodos(ai: Ai, content: string, madeAt: string): Promise<FoundTodo[] | null> {
+/** What a note holds, and `warnings` about what may have been missed. They never quote the note, so they may be logged. */
+export type Findings = { todos: FoundTodo[]; warnings: string[] };
+
+const UNUSABLE: Findings = { todos: [], warnings: ['Unusable answer'] };
+
+/** The to-dos in a note made at the local time `madeAt`. */
+export async function findTodos(ai: Ai, content: string, madeAt: string): Promise<Findings> {
   let response: unknown;
   try {
-    const output = await ai.run(MODEL, {
+    const output = await inTime(ai.run(MODEL, {
       messages: [
         { role: 'system', content: instructions(madeAt) },
         { role: 'user', content: content.slice(0, MAX_NOTE_LENGTH) },
@@ -73,24 +89,48 @@ export async function findTodos(ai: Ai, content: string, madeAt: string): Promis
       response_format: { type: 'json_schema', json_schema: jsonSchemaOf(answerSchema) },
       max_tokens: MAX_ANSWER_TOKENS,
       temperature: 0,
-    });
+    }));
     response = (output as { response?: unknown }).response;
   } catch (error) {
+    if (error instanceof ClassifierError) throw error;
     const message = error instanceof Error ? error.message : '';
     // About this one note, so trying again won't help.
-    if (message.includes("JSON Mode couldn't be met")) return null;
+    if (message.includes("JSON Mode couldn't be met")) return UNUSABLE;
     throw new ClassifierError(`Workers AI failed, code ${/^\d+/.exec(message)?.[0] ?? 'unknown'}`);
   }
-  const answer = readAnswer(response);
-  // The same task at two times is two to-dos; the same task twice is one.
-  return answer && [...new Map(answer.todos.map((todo) => [JSON.stringify([todo.title, todo.date, todo.time]), todo])).values()];
+  const { todos, warnings } = readAnswer(response);
+  const cut = content.length > MAX_NOTE_LENGTH ? [`Only read the first ${MAX_NOTE_LENGTH} characters`] : [];
+  return { todos, warnings: [...cut, ...warnings] };
 }
 
-/** The model sends its JSON as an object, or sometimes as text. */
-function readAnswer(response: unknown): Infer<typeof answerSchema> | null {
+async function inTime<T>(call: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ClassifierError(`Workers AI took over ${TIMEOUT_MS / 1000} seconds`)), TIMEOUT_MS);
+  });
   try {
-    return answerSchema.parse(typeof response === 'string' ? JSON.parse(response) : response);
-  } catch {
-    return null;
+    return await Promise.race([call, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/** The model sends its JSON as an object, or sometimes as text. One bad entry doesn't cost the others. */
+function readAnswer(response: unknown): Findings {
+  let entries;
+  try {
+    const answer = typeof response === 'string' ? JSON.parse(response) : response;
+    entries = parseEach(foundTodoSchema, answer.todos);
+  } catch {
+    return UNUSABLE;
+  }
+  const { good, bad } = entries;
+  return {
+    todos: good.slice(0, MAX_TODOS),
+    warnings: [
+      ...(bad.length > 0 ? [`Unusable entries left out: ${bad.length}`] : []),
+      // The model is told the limit, so it may have stopped there by itself.
+      ...(good.length + bad.length >= MAX_TODOS ? [`Reached the limit of ${MAX_TODOS} to-dos, so some may be missing`] : []),
+    ],
+  };
 }

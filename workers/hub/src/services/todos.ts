@@ -8,14 +8,14 @@ export type NewTodo = { title: string; due: string | null };
 
 const todoId = (memoryId: string, index: number) => `${memoryId}.${index}`;
 
-/** Stores the to-dos found in a capture and returns how many were added. Safe to repeat. */
+/** Stores the to-dos found in a capture and returns how many were added: none if it already has some. */
 export async function addFromCapture(
   db: Db,
   client: string,
   capture: { memoryId: string; createdAt: number },
   found: NewTodo[],
 ): Promise<number> {
-  const rows = found.map(({ title, due }, index): Todo => ({
+  const rows = withoutRepeats(found).map(({ title, due }, index): Todo => ({
     id: todoId(capture.memoryId, index),
     memoryId: capture.memoryId,
     title,
@@ -27,6 +27,15 @@ export async function addFromCapture(
     createdAt: capture.createdAt,
   }));
   return db.insertTodos(rows, { client, action: 'create', at: Date.now() });
+}
+
+/** The same task at two times is two to-dos; the same task twice is one. */
+function withoutRepeats(todos: NewTodo[]): NewTodo[] {
+  const seen = new Set<string>();
+  return todos.filter(({ title, due }) => {
+    const key = JSON.stringify([title.toLowerCase(), due]);
+    return !seen.has(key) && seen.add(key);
+  });
 }
 
 /** Whether a capture's to-dos are already stored. */

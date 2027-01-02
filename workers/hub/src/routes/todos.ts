@@ -3,6 +3,7 @@ import type { Env } from '../env';
 import { route } from '../gateways/http';
 import { integer, integerFromText, listOf, object, text, type Infer } from '../gateways/schema';
 import { list, markSynced, MAX_LIMIT } from '../services/todos';
+import { errorJson, refusals } from './refusals';
 
 const todoJson = object({
   id: text(),
@@ -15,14 +16,6 @@ const todoJson = object({
   synced_at: integer().nullable(),
   created_at: integer(),
 });
-
-const errorJson = object({ error: text() });
-
-const refusals = {
-  400: { description: 'The request is invalid', schema: errorJson },
-  401: { description: 'The token is missing or wrong', schema: errorJson },
-  429: { description: 'Too many failed sign-ins', schema: errorJson },
-};
 
 const listTodos = route<Env>()({
   method: 'get',
