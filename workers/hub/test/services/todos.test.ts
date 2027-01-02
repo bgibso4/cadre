@@ -35,6 +35,24 @@ describe('addFromCapture', () => {
     expect(await auditRows()).toHaveLength(2);
   });
 
+  it('keeps the first of a repeated to-do, whatever its capitals, and both when the times differ', async () => {
+    const at = (title: string, due: string | null) => ({ title, due });
+    await addFromCapture(db, 'pickup', capture, [
+      at('Take a pill', '2027-01-02T09:00'), at('take a Pill', '2027-01-02T09:00'), at('Take a pill', '2027-01-02T17:00'),
+    ]);
+    expect((await list(db, {})).map(({ id, title, due }) => ({ id, title, due }))).toEqual([
+      { id: 'm1.0', title: 'Take a pill', due: '2027-01-02T09:00' },
+      { id: 'm1.1', title: 'Take a pill', due: '2027-01-02T17:00' },
+    ]);
+  });
+
+  it('adds nothing when another run has just stored fewer to-dos for the same capture', async () => {
+    await addFromCapture(db, 'pickup', capture, undated('Call Mum'));
+    expect(await addFromCapture(db, 'pickup', capture, undated('Ring Mum', 'Buy milk'))).toBe(0);
+    expect((await list(db, {})).map((t) => t.title)).toEqual(['Call Mum']);
+    expect(await auditRows()).toHaveLength(1);
+  });
+
   it('stores when a to-do is due', async () => {
     await addFromCapture(db, 'pickup', capture, [{ title: 'Call Mum', due: '2027-01-02T09:00' }]);
     expect((await list(db, {}))[0]!.due).toBe('2027-01-02T09:00');

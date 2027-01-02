@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../../src/db';
-import { runPickup } from '../../src/jobs/pickup';
+import { lastSuccess, runPickup } from '../../src/jobs/pickup';
 import { list } from '../../src/services/todos';
 import { fakeAi } from '../classifier';
 import { auditRows, emptyDatabase } from '../database';
@@ -33,7 +33,7 @@ const note = (id: string, minutes: number, content = `todo:${id}`) =>
 
 beforeEach(async () => {
   await emptyDatabase();
-  await env.STATE.delete('pickup:cursor');
+  for (const { name } of (await env.STATE.list()).keys) await env.STATE.delete(name);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -103,7 +103,7 @@ describe('later runs', () => {
     });
 
     const next = pickUp(notes, { minutes: 30 });
-    expect(await next).toEqual({ read: 2, added: 1 });
+    expect(await next).toEqual({ read: 1, added: 1 });
     expect(next.read()).toEqual(['todo:b']);
     expect(await ids()).toEqual(['a.0', 'b.0', 'c.0']);
   });
@@ -116,14 +116,41 @@ describe('later runs', () => {
     expect(await ids()).toEqual(['a.0', 'b.0', 'c.0']);
   });
 
-  it('gives up on a capture that still fails after a day, and says which', async () => {
+  it('reads only the failed capture again, and not the plain notes after it', async () => {
+    captureLogs();
+    const notes = [note('a', 1), note('b', 2, 'The sky was pink')];
+    await expect(pickUp(notes, { answer: failOn('a') })).rejects.toThrow('1 of 2');
+
+    const next = pickUp([...notes, note('c', 16)], { minutes: 30 });
+    await next;
+    expect(next.read()).toEqual(['todo:a', 'todo:c']);
+    expect(await pickUp(notes, { minutes: 45 })).toEqual({ read: 0, added: 0 });
+  });
+
+  it('gives up on a capture that has failed for a day while others succeed, and says which', async () => {
     const logs = captureLogs();
-    const notes = [note('a', 1), note('b', DAY)];
-    await expect(pickUp(notes, { minutes: DAY + 15, answer: failOn('a') })).rejects.toThrow();
-    expect(logs.map(({ line }) => JSON.parse(line))).toContainEqual(
-      { job: 'pickup', memory_id: 'a', warning: 'Gave up on this capture' },
-    );
-    expect(await pickUp(notes, { minutes: DAY + 30 })).toEqual({ read: 0, added: 0 });
+    const notes = [note('a', 1), note('b', 2), note('c', DAY + 20)];
+    const gaveUp = () => logs.map(({ line }) => JSON.parse(line)).filter((entry) => entry.warning);
+    await expect(pickUp(notes, { answer: failOn('a') })).rejects.toThrow();
+    expect(gaveUp()).toEqual([]);
+
+    await expect(pickUp(notes, { minutes: DAY + 30, answer: failOn('a') })).rejects.toThrow();
+    expect(gaveUp()).toEqual([{ job: 'pickup', memory_id: 'a', warning: 'Gave up on this capture' }]);
+    expect(await pickUp(notes, { minutes: DAY + 45 })).toEqual({ read: 0, added: 0 });
+  });
+
+  it('tries an old capture for a full day when it first fails after a long outage', async () => {
+    captureLogs();
+    const notes = [note('a', 1), note('b', 2)];
+    await expect(pickUp(notes, { minutes: 3 * DAY, answer: failOn('a') })).rejects.toThrow('1 of 2');
+    expect(await pickUp(notes, { minutes: 3 * DAY + 15 })).toEqual({ read: 1, added: 1 });
+    expect(await ids()).toEqual(['a.0', 'b.0']);
+  });
+
+  it('forgets a failed capture that has since been deleted', async () => {
+    captureLogs();
+    await expect(pickUp([note('a', 1), note('b', 2)], { answer: failOn('a') })).rejects.toThrow();
+    expect(await pickUp([note('b', 2)], { minutes: 30 })).toEqual({ read: 0, added: 0 });
   });
 
   it('gives up on nothing while everything fails, however long that lasts', async () => {
@@ -165,4 +192,23 @@ describe('later runs', () => {
     expect(JSON.parse(logs[0]!.line)).toMatchObject({ job: 'pickup', memory_id: 'a' });
     expect(logs[0]!.line).not.toContain('private');
   });
+
+  it('logs what may have been missed, by id', async () => {
+    const logs = captureLogs();
+    const broken = { ...note('broken', 1), content: 7 as unknown as string };
+    expect(await pickUp([broken, note('a', 2)], { answer: () => ({ todos: [found('a'), found('')] }) })).toEqual({ read: 1, added: 1 });
+    expect(logs.map(({ line }) => JSON.parse(line))).toEqual([
+      { job: 'pickup', memory_id: 'broken', warning: 'Unreadable capture' },
+      { job: 'pickup', memory_id: 'a', warning: 'Unusable entries left out: 1' },
+    ]);
+  });
+});
+
+it('remembers when it last succeeded', async () => {
+  captureLogs();
+  expect(await lastSuccess(env)).toBeNull();
+  await pickUp([], { minutes: 0 });
+  expect(await lastSuccess(env)).toBe(START);
+  await expect(pickUp([note('a', 1)], { answer: () => { throw new Error('3040: busy'); } })).rejects.toThrow();
+  expect(await lastSuccess(env)).toBe(START);
 });

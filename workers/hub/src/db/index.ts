@@ -25,7 +25,7 @@ export type Todo = Infer<typeof todoSchema>;
 export type Audit = { client: string; action: string; at: number };
 
 export interface Db {
-  /** Adds the to-dos whose ids are new, and returns how many that was. */
+  /** Adds the to-dos and returns how many that was. If one's id is taken, it adds none of them. */
   insertTodos(rows: Todo[], audit: Audit): Promise<number>;
   hasTodo(id: string): Promise<boolean>;
   /** Oldest first. */
@@ -61,12 +61,18 @@ export function openDb(d1: D1Database): Db {
   return {
     async insertTodos(rows, audit) {
       const [first, ...rest] = rows.flatMap((row) => [
-        db.insert(todos).values(row).onConflictDoNothing(),
+        db.insert(todos).values(row),
         auditPreviousWrite(row.id, audit),
       ]);
       if (!first) return 0;
-      const results = await run(db.batch([first, ...rest]));
-      return results.filter((result, i) => i % 2 === 0 && result.meta.changes > 0).length;
+      try {
+        // A batch is one transaction, so a taken id undoes all of it, and two runs can't mix their to-dos.
+        await run(db.batch([first, ...rest]));
+        return rows.length;
+      } catch (error) {
+        if (error instanceof DatabaseError && error.message.includes('UNIQUE constraint failed: todos.id')) return 0;
+        throw error;
+      }
     },
 
     async hasTodo(id) {

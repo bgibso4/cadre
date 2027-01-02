@@ -12,12 +12,18 @@ export interface Schema<T> {
 /** The type a schema describes. */
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 
-export const text = ({ min = 0, max = Infinity }: { min?: number; max?: number } = {}): Schema<string> => {
+/** With `trim`, spaces at either end are dropped first, and don't count. */
+export const text = (
+  { min = 0, max = Infinity, trim = false }: { min?: number; max?: number; trim?: boolean } = {},
+): Schema<string> => {
   let type = z.string();
+  if (trim) type = type.trim();
   if (min > 0) type = type.min(min);
   if (max < Infinity) type = type.max(max);
   return wrap(type);
 };
+
+export const flag = (): Schema<boolean> => wrap(z.boolean());
 
 export const integer = (): Schema<number> => wrap(z.number().int());
 
@@ -32,6 +38,15 @@ export const listOf = <T>(item: Schema<T>, limits: { max?: number } = {}): Schem
   const type = z.array(zodOf(item));
   return wrap(limits.max === undefined ? type : type.max(limits.max));
 };
+
+/** Sorts a list into the items that fit, typed, and the ones that don't. Throws if it isn't a list. */
+export function parseEach<T>(item: Schema<T>, list: unknown): { good: T[]; bad: unknown[] } {
+  const results = z.array(z.unknown()).parse(list).map((value) => ({ value, ...zodOf(item).safeParse(value) }));
+  return {
+    good: results.flatMap((result) => (result.success ? [result.data] : [])),
+    bad: results.flatMap((result) => (result.success ? [] : [result.value])),
+  };
+}
 
 type Shape = Record<string, Schema<unknown>>;
 type OptionalKeys<S extends Shape> = { [K in keyof S]: undefined extends Infer<S[K]> ? K : never }[keyof S];
