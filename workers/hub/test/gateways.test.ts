@@ -16,6 +16,7 @@ const GATEWAYS: Record<string, string> = {
 /** Cloudflare's services are globals, not imports. env.ts only declares which of them the Worker is given. */
 const PLATFORM_TYPES: Record<string, string[]> = {
   D1Database: ['src/db/', 'src/env.ts'],
+  Fetcher: ['src/clients/second-brain.ts', 'src/env.ts'],
   RateLimit: ['src/gateways/rate-limit.ts', 'src/env.ts'],
 };
 
