@@ -1,9 +1,11 @@
 import { findTodos } from '../clients/classifier';
 import { capturesBetween } from '../clients/second-brain';
+import { localTime } from '../dates';
 import { openDb } from '../db';
 import type { Env } from '../env';
 import { describeError, LoggableError } from '../errors';
 import { readTime, saveTime } from '../gateways/state';
+import { withDue } from '../services/due';
 import { addFromCapture, hasTodosFrom } from '../services/todos';
 
 /** Every capture up to this time has been picked up. */
@@ -40,9 +42,11 @@ export async function runPickup(env: Env, now: number): Promise<{ read: number; 
     try {
       // Reading a capture twice must not add to-dos twice, and the model may word them differently each time.
       if (await hasTodosFrom(db, id)) continue;
-      const titles = await findTodos(env.AI, content);
-      if (!titles) console.warn(log({ memory_id: id, warning: 'Unusable answer' }));
-      added += await addFromCapture(db, 'pickup', { memoryId: id, createdAt }, titles ?? []);
+      const madeAt = localTime(createdAt, env.TIME_ZONE);
+      const found = await findTodos(env.AI, content, madeAt);
+      if (!found) console.warn(log({ memory_id: id, warning: 'Unusable answer' }));
+      const todos = (found ?? []).map((todo) => withDue(todo, madeAt));
+      added += await addFromCapture(db, 'pickup', { memoryId: id, createdAt }, todos);
       anySucceeded = true;
     } catch (error) {
       failed.push(capture);

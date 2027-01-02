@@ -7,13 +7,14 @@ import { fakeAi } from '../classifier';
 import { auditRows, emptyDatabase } from '../database';
 import { captureLogs } from '../logs';
 import { fakeSecondBrain, memory, type Memory } from '../second-brain';
+import { found } from '../todos';
 
 const MINUTE = 60_000;
 const START = 1_000 * MINUTE;
 
 /** Every "todo:" line of a note is a to-do. */
 const todoLines = (content: string) => ({
-  todos: content.split('\n').filter((line) => line.startsWith('todo:')).map((line) => line.slice(5)),
+  todos: content.split('\n').filter((line) => line.startsWith('todo:')).map((line) => found(line.slice(5))),
 });
 
 /** The pickup over these notes, `minutes` after the first run. */
@@ -60,6 +61,18 @@ describe('later runs', () => {
       { id: 'a.1', title: 'Buy milk', createdAt: START + MINUTE },
     ]);
     expect((await auditRows()).map((row) => row.client)).toEqual(['pickup', 'pickup']);
+  });
+
+  it('works a date out from when the note was made, in the time zone of the hub', async () => {
+    const made = Date.parse('2027-01-02T02:00:00Z'); // still Friday evening, January 1, in New York
+    await env.STATE.put('pickup:cursor', String(made - 1));
+    const { ai, calls } = fakeAi(() => ({ todos: [found('Return the trousers', { when: 'tomorrow', date: 'Saturday January 2' })] }));
+    const brain = fakeSecondBrain([memory({ id: 'a', created_at: made })]);
+
+    await runPickup({ ...env, TIME_ZONE: 'America/New_York', AI: ai, SECOND_BRAIN: brain.fetcher }, made + 3 * 24 * 60 * MINUTE);
+
+    expect(calls[0]!.input.messages[0].content).toContain('Friday January 1 at 21:00');
+    expect(await list(openDb(env.DB), {})).toMatchObject([{ title: 'Return the trousers', due: '2027-01-02T09:00' }]);
   });
 
   it('does not read a capture again', async () => {
@@ -136,7 +149,7 @@ describe('later runs', () => {
     await pickUp(notes);
     await env.STATE.put('pickup:cursor', String(START)); // as if the last run died before saving its progress
 
-    const again = pickUp(notes, { answer: () => ({ todos: ['Something else', 'And more'] }) });
+    const again = pickUp(notes, { answer: () => ({ todos: [found('Something else'), found('And more')] }) });
     expect(await again).toEqual({ read: 1, added: 0 });
     expect(again.read()).toEqual([]);
     expect(await ids()).toEqual(['a.0']);

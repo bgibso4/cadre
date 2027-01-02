@@ -11,6 +11,7 @@
   // Always the real account, even in local development. Tests turn it off.
   "ai": { "binding": "AI", "remote": true },
   "kv_namespaces": [{ "binding": "STATE" }],
+  "vars": { "TIME_ZONE": "America/New_York" },
   // Only production has a cron. To run the pickup here, use `wrangler dev --test-scheduled`.
   // The staging and production databases and KV namespaces don't exist yet; their ids are added when they're created.
   "env": {
@@ -20,7 +21,8 @@
       "ratelimits": [{ "name": "FAILED_SIGN_INS", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }],
       "services": [{ "binding": "SECOND_BRAIN", "service": "second-brain" }],
       "ai": { "binding": "AI" },
-      "kv_namespaces": [{ "binding": "STATE" }]
+      "kv_namespaces": [{ "binding": "STATE" }],
+      "vars": { "TIME_ZONE": "America/New_York" }
     },
     "production": {
       "name": "cadre-hub",
@@ -29,6 +31,7 @@
       "services": [{ "binding": "SECOND_BRAIN", "service": "second-brain" }],
       "ai": { "binding": "AI" },
       "kv_namespaces": [{ "binding": "STATE" }],
+      "vars": { "TIME_ZONE": "America/New_York" },
       "triggers": { "crons": ["*/15 * * * *"] }
     }
   }

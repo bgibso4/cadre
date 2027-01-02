@@ -3,6 +3,9 @@ import type { Db, Todo, TodoStatus } from '../db';
 const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 100;
 
+/** `due` is a local time, `YYYY-MM-DDTHH:MM`. */
+export type NewTodo = { title: string; due: string | null };
+
 const todoId = (memoryId: string, index: number) => `${memoryId}.${index}`;
 
 /** Stores the to-dos found in a capture and returns how many were added. Safe to repeat. */
@@ -10,12 +13,13 @@ export async function addFromCapture(
   db: Db,
   client: string,
   capture: { memoryId: string; createdAt: number },
-  titles: string[],
+  found: NewTodo[],
 ): Promise<number> {
-  const rows = titles.map((title, index): Todo => ({
+  const rows = found.map(({ title, due }, index): Todo => ({
     id: todoId(capture.memoryId, index),
     memoryId: capture.memoryId,
     title,
+    due,
     status: 'new',
     reminderList: null,
     reminderId: null,
