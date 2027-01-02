@@ -12,7 +12,7 @@
 secrets/
 
 # Plans, specs, handoffs and agent notes
-docs/superpowers/
+docs/superpowers
 private/
 .superpowers/
 .claude/settings.local.json

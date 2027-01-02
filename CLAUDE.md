@@ -20,7 +20,9 @@ Anyone can read every commit, branch and pull request, and deleting something la
 
 - secrets, tokens, keys or account ids
 - real personal data, in tests included: make up names, notes and numbers
-- plans, specs and handoffs. They live in `docs/superpowers/` and `private/`, which git ignores
+- plans, specs and handoffs. They live in the private `plans` repo, linked at `docs/superpowers`, which git ignores here
+
+After changing a plan, commit it in the `plans` repo. Link it in a new checkout or worktree with `ln -s ~/projects/plans/cadre docs/superpowers`.
 
 Before pushing, read the whole diff against `main` for these.
 
